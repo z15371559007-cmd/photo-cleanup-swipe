@@ -1,5 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v7 去缩放：删除下一张随偏移 scale 放大（0.92→1.0），下一张保持静态原尺寸、滑动时不动、去掉 will-change，只剩顶层卡 translate3d+rotate 跟手。
 // v6 修复：左右滑弹回 bug——阈值改视宽22-25%且夹住旧灵敏度、fling 改120ms窗口真实速度、松手事件带最终坐标。
 // v5 现代化：全站去 emoji，改 2D SVG 图标，filter 胶囊只剩图标+两字，PWA 可安装。
 // v3 新增：删除仪式「碎纸机 / 火烧」可切（设置页胶囊切换），保留粉碎版；去掉 GPU 字段、纸条层偏移修正。
@@ -132,8 +133,8 @@ function renderReview(){
   setImgSrc(img, p);
   const np = nextPhoto();
   setImgSrc(nxt, np);
-  nxt.style.transform = 'translate3d(0,0,0) scale(0.92)';
-  nxt.style.opacity = '0.9';
+  nxt.style.transform = 'translate3d(0,0,0)';
+  nxt.style.opacity = '1';
   $('#reviewCounter').textContent = `${state.idx+1} / ${state.queue.length}`;
   preloadQueue();
 }
@@ -149,24 +150,18 @@ function showCapsule(id, prog, axis){
   const el=$(id); if(!el) return;
   const p = Math.min(1, Math.max(0, prog));
   el.style.opacity = String(Math.min(1, p*1.4));
-  const sc = 0.7 + p*0.3;
-  el.style.transform = axis==='y' ? `translateY(-50%) scale(${sc})` : `translateX(-50%) scale(${sc})`;
+  el.style.transform = axis==='y' ? 'translateY(-50%)' : 'translateX(-50%)';
   el.classList.toggle('show', p>0.25);
 }
 function clearCapsules(){ document.querySelectorAll('.review-capsule').forEach(e=>{e.style.opacity='0'; e.classList.remove('show')}) }
 
-// ---------- 丝滑拖动：rAF + translate3d，下一张 scale 跟随，胶囊随偏移 ----------
+// ---------- 丝滑拖动：rAF + translate3d，顶层卡跟手，下一张不动，胶囊只淡显 ----------
 function applyDragTransform(){
-  const img = $('#reviewImg'), nxt = $('#reviewImgNext');
+  const img = $('#reviewImg');
   const {dx, dy} = drag;
   const rot = dx * 0.05;
   img.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot}deg)`;
-  const dist = Math.hypot(dx, dy);
-  const prog = Math.min(1, dist / 220); // 220px 拖满，下一张从 0.92 放大到 1
-  if(nxt){
-    nxt.style.transform = `translate3d(0,0,0) scale(${0.92 + prog*0.08})`;
-    nxt.style.opacity = String(0.85 + prog*0.15);
-  }
+  // 下一张保持静态：不做 scale/opacity 插值、不动，避免缩放卡顿
   const th = state.settings.sensitivity;
   showCapsule('#capsuleFav', dy<0 ? Math.min(1,-dy/th) : 0, 'x');
   showCapsule('#capsuleDel', dy>0 ? Math.min(1, dy/th) : 0, 'x');
@@ -188,22 +183,16 @@ function animateImg(endTransform, endOpacity, duration, easing){
   return anim.finished.catch(()=>{}).then(()=>{ try{anim.cancel()}catch{} });
 }
 async function springBack(){
-  const img = $('#reviewImg'), nxt = $('#reviewImgNext');
+  const img = $('#reviewImg');
   const start = img.style.transform || 'translate3d(0,0,0)';
   const anim = img.animate(
     [{transform:start}, {transform:'translate3d(0,0,0) rotate(0deg)'}],
     {duration:380, easing:'cubic-bezier(.34,1.56,.64,1)', fill:'forwards'} // overshoot 弹簧
   );
-  const nxtAnim = nxt ? nxt.animate(
-    [{transform:nxt.style.transform||'translate3d(0,0,0) scale(0.92)'}, {transform:'translate3d(0,0,0) scale(0.92)'}],
-    {duration:380, easing:'cubic-bezier(.34,1.56,.64,1)', fill:'forwards'}
-  ) : null;
   clearCapsules();
   await anim.finished.catch(()=>{});
   try{anim.cancel()}catch{}
-  if(nxtAnim){ await nxtAnim.finished.catch(()=>{}); try{nxtAnim.cancel()}catch{} }
   img.style.transform = 'translate3d(0,0,0) rotate(0deg)';
-  if(nxt) nxt.style.transform = 'translate3d(0,0,0) scale(0.92)';
 }
 
 const stage = $('#reviewStage');
@@ -289,7 +278,7 @@ async function endDrag(e){
       commitFav(p);
     }else if(action === 'trash'){
       // 先往下带一点，再原地粉碎（碎粒层按视口定位，飞出屏幕就碎不成了）
-      if(!reduce) await animateImg(`translate3d(${dx*0.3}px, 80px, 0) rotate(${dx*0.02}deg) scale(0.98)`, 1, 200);
+      if(!reduce) await animateImg(`translate3d(${dx*0.3}px, 80px, 0) rotate(${dx*0.02}deg)`, 1, 200);
       await commitTrash(p);
     }else if(action === 'next'){
       if(!reduce) await animateImg(`translate3d(${-W*1.15}px, ${dy*0.4}px, 0) rotate(-8deg)`, 1, 280);
