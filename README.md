@@ -39,8 +39,8 @@ npx serve .
 
 | 项目 | stars/协议 | 借鉴点 |
 |---|---|---|
-| [CleanSweep](https://github.com/loopotto/CleanSweep) | ★156 GPL-3.0 Kotlin | Tinder 式滑动、撤销、重复找相似、设置灵敏度 |
-| [PhotoSwipe](https://github.com/Leonxlnx/image-sorter-app) | ★21 MIT Kotlin | 四向滑动、会话统计、日期筛选、离线隐私 |
+| [CleanSweep](https://github.com/loopotto/CleanSweep) | 156 GPL-3.0 Kotlin | Tinder 式滑动、撤销、重复找相似、设置灵敏度 |
+| [PhotoSwipe](https://github.com/Leonxlnx/image-sorter-app) | 21 MIT Kotlin | 四向滑动、会话统计、日期筛选、离线隐私 |
 | [CleanPhotos](https://github.com/winterszhangdong/cleanphotos) | Apache-2.0 | 上滑收藏、下滑进回收站、按天分组、撤销 |
 | [Cleanify](https://github.com/mini-page/Cleanify) | GPL-3.0 | 待变更汇总页、直接删与回收站可切 |
 | [SwipePix](https://github.com/heyvinay-lab/SwipePix) | MIT | 30 天系统回收站、批量多选 |
@@ -64,9 +64,9 @@ MIT
 
 | 仪式 | 触发 | 动作 |
 |---|---|---|
-| 🖥️ 碎纸机 | 设置/待删除页点「碎纸机」→ 审图下滑 | 照片滑向底部黑色槽口吸入压扁，撕成 9 条纸屑旋转掉落 |
-| 🔥 火烧 | 点「火烧」→ 下滑 | 火柴划一下，火苗从底部往上窜，照片焦黑卷边 + 灰烬上升，烧完消失 |
-| 🌊 飘海 | 点「飘海」→ 下滑 | 照片剪成 7×10 小碎片，碎片随海风起伏往画面远处海面飘走淡出，蓝绿海风感 |
-| ✨ 粉碎 | 点「粉碎」→ 下滑（默认） | 现有 6×8 碎粒粉碎飞散淡出（iOS 式） |
+| 碎纸机 | 设置/待删除页点「碎纸机」→ 审图下滑 | 照片滑向底部黑色槽口吸入压扁，撕成 9 条纸屑旋转掉落 |
+| 火烧 | 点「火烧」→ 下滑 | 火柴划一下，火苗从底部往上窜，照片焦黑卷边 + 灰烬上升，烧完消失 |
+| 飘海 | 点「飘海」→ 下滑 | 照片剪成 7×10 小碎片，碎片随海风起伏往画面远处海面飘走淡出，蓝绿海风感 |
+| 粉碎 | 点「粉碎」→ 下滑（默认） | 现有 6×8 碎粒粉碎飞散淡出（iOS 式） |
 
 另保留「放入回收站 / 直接删除」切换不变。手势丝滑（rAF + fling + overshoot）和 20 张互不重复图不变。

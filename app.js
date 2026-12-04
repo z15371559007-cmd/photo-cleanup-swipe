@@ -1,5 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v5 现代化：全站去 emoji，改 2D SVG 图标，filter 胶囊只剩图标+两字，PWA 可安装。
 // v3 新增：删除仪式「碎纸机 / 火烧」可切（设置页胶囊切换），保留粉碎版；去掉 GPU 字段、纸条层偏移修正。
 // v2 修复：
 //  1) 丝滑手势：全程 requestAnimationFrame + translate3d/rotate/scale（GPU 合成层），
@@ -307,7 +308,7 @@ function commitFav(p){
   pushHistory('fav', p.id);
   if(!state.favs.includes(p.id)) state.favs.push(p.id);
   state.session.fav++;
-  state.idx++; save(); renderReview(); showUndo('已收藏 ⭐');
+  state.idx++; save(); renderReview(); showUndo('已收藏');
 }
 async function commitTrash(p){
   const img = $('#reviewImg');
@@ -605,7 +606,7 @@ function renderTrash(){
   items.forEach(p=>{
     const d=document.createElement('div'); d.className='item';
     const img=document.createElement('img'); img.src=p.thumb; img.loading='lazy'; img.decoding='async';
-    const t=document.createElement('div'); t.className='tick'; t.textContent='✓';
+    const t=document.createElement('div'); t.className='tick'; t.innerHTML='<svg class="ic ic-sm" aria-hidden="true"><use href="#icon-check"/></svg>';
     d.append(img,t); grid.appendChild(d);
   });
   totals();

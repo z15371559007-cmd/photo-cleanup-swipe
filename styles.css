@@ -137,3 +137,16 @@ input[type=range]{width:100%;accent-color:#111}
 .sea-glow{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(38,120,130,.34) 0%,rgba(70,190,190,.18) 26%,transparent 55%),radial-gradient(ellipse at 50% 12%,rgba(180,240,235,.5) 0%,transparent 42%);will-change:opacity}
 .sea-piece{position:absolute;pointer-events:none;will-change:transform,opacity;filter:saturate(1.15) hue-rotate(-8deg)}
 .sea-piece::after{content:"";position:absolute;inset:0;background:rgba(90,200,200,.14);border-radius:1px}
+
+/* v5: 2D icon system (no emoji), 60fps only transform/opacity */
+.ic{width:20px;height:20px;vertical-align:-4px;flex:0 0 auto}
+.ic-sm{width:15px;height:15px}
+.filter-ico{width:26px;height:26px}
+.filter-item.seg-on .filter-ico{animation:ritualPop .25s cubic-bezier(.34,1.56,.64,1)}
+@keyframes ritualPop{0%{transform:scale(.6)}100%{transform:scale(1)}}
+.empty-emoji .ic{width:36px;height:36px;color:var(--sage-deep)}
+.stat-ico .ic{width:16px;height:16px}
+.tabbar button .ic{width:22px;height:22px}
+.hero-bell .ic{width:18px;height:18px}
+.review-capsule .ic{width:15px;height:15px}
+.trash-grid .item .tick .ic{width:14px;height:14px}
