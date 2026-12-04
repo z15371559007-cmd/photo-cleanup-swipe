@@ -62,6 +62,7 @@ button{font:inherit;border:0;cursor:pointer}
 .seg{display:flex;background:rgba(255,255,255,.5);border-radius:99px;padding:4px;margin:16px 0 6px}
 .seg button{flex:1;border-radius:99px;padding:12px;background:transparent;font-weight:600;color:#333}
 .seg .seg-on{background:var(--lime);color:#111;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.seg-ritual button{font-size:13px;padding:10px 6px}
 .seg-note{font-size:12px;color:#3f4a33;margin:4px 0 14px}
 .trash-summary{display:flex;justify-content:space-between;background:#fff;border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:14px}
 .radio-row,.switch-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
@@ -98,3 +99,41 @@ input[type=range]{width:100%;accent-color:#111}
 #particleLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .particle{position:absolute;pointer-events:none;border-radius:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== 删除仪式：只在操作时出现，平时全屏无 UI ===== */
+#ashCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+#ritualLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+/* 碎纸机：底部黑色槽口 + 吸入的纸条层 */
+#shredderUI{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:7;pointer-events:none;text-align:center}
+#shredderUI .shredder-slot{width:180px;height:26px;background:#111;border-radius:8px 8px 4px 4px;box-shadow:0 10px 24px rgba(0,0,0,.45),inset 0 4px 0 #2b2b2b}
+#shredderUI .shredder-slot-bar{width:168px;height:8px;margin:2px auto 0;background:#000;border-radius:99px;box-shadow:inset 0 2px 4px rgba(0,0,0,.8)}
+#shredderUI .shredder-label{margin-top:10px;display:inline-block;background:#111;color:#fff;font-size:12px;font-weight:700;padding:6px 14px;border-radius:99px}
+.shred-strip{position:absolute;top:0;background-image:var(--strip-src);background-size:var(--strip-size);pointer-events:none;will-change:transform,opacity}
+.shred-strip.piece{top:auto}
+/* 火烧：火柴 + 火苗 + 灰烬 */
+#matchUI{position:absolute;z-index:7;pointer-events:none}
+#matchUI .match{position:absolute;left:0;top:0;width:44px;height:110px;transform-origin:50% 90%}
+#matchUI .match-stick{position:absolute;bottom:0;left:20px;width:5px;height:72px;background:#C98B4B;border-radius:3px;transform:rotate(24deg);transform-origin:50% 100%;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+#matchUI .match-head{position:absolute;top:10px;left:8px;width:15px;height:15px;border-radius:50%;background:#D93A2E;box-shadow:0 0 10px 2px rgba(255,90,40,.55)}
+.flame{position:absolute;left:0;top:-26px;width:34px;height:52px;background:radial-gradient(ellipse at 50% 80%,#FFF3A0 0%,#FFC21C 34%,#FF7A1A 62%,#E63E12 88%);border-radius:50% 50% 50% 50%/62% 58% 38% 38%;transform-origin:50% 100%;opacity:0;filter:drop-shadow(0 0 14px rgba(255,140,20,.8));will-change:transform,opacity}
+.flame::after{content:"";position:absolute;left:50%;bottom:8px;width:14px;height:22px;transform:translateX(-50%);background:#FFF8D6;border-radius:50% 50% 50% 50%/60% 60% 40% 40%}
+#matchUI .flame-label{position:absolute;left:-10px;top:84px;white-space:nowrap;background:#111;color:#fff;font-size:12px;font-weight:700;padding:6px 14px;border-radius:99px}
+.burn-mask{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 100%,rgba(20,12,6,.9) 0%,rgba(20,12,6,.35) 45%,transparent 72%);mix-blend-mode:multiply;will-change:transform,opacity}
+
+/* ===== 滤镜式胶囊条：像拍照滤镜一样横滑点选，可预览 ===== */
+.filter-bar{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.filter-bar::-webkit-scrollbar{display:none}
+.filter-item{flex:0 0 auto;min-width:78px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 12px 8px;border-radius:18px;background:#fff;border:2px solid transparent;box-shadow:var(--shadow);color:#222;transition:transform .15s,border-color .15s,background .15s}
+.filter-item:active{transform:scale(.96)}
+.filter-item .filter-ico{font-size:20px;line-height:1}
+.filter-item .filter-name{font-weight:800;font-size:13px}
+.filter-item .filter-preview{font-size:10.5px;color:#7A7F74}
+.filter-item.seg-on{background:var(--lime);border-color:#111;box-shadow:0 4px 14px rgba(30,45,20,.18)}
+.filter-item.seg-on .filter-preview{color:#3f4a33}
+.filter-bar-sm .filter-item{min-width:66px;padding:8px 10px 7px;border-radius:99px;flex-direction:row;gap:6px}
+.filter-bar-sm .filter-ico{font-size:16px}
+.filter-bar-sm .filter-name{font-size:12.5px}
+/* 大海仪式：海风 + 远处海面 */
+.sea-glow{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(38,120,130,.34) 0%,rgba(70,190,190,.18) 26%,transparent 55%),radial-gradient(ellipse at 50% 12%,rgba(180,240,235,.5) 0%,transparent 42%);will-change:opacity}
+.sea-piece{position:absolute;pointer-events:none;will-change:transform,opacity;filter:saturate(1.15) hue-rotate(-8deg)}
+.sea-piece::after{content:"";position:absolute;inset:0;background:rgba(90,200,200,.14);border-radius:1px}

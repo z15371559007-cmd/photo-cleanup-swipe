@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#A9BD9B" />
 <title>照片整理 · SwipePick</title>
-<meta name="description" content="滑动审图，快速整理相册：上滑收藏，下滑粉碎删除，左右翻页。" />
+<meta name="description" content="滑动审图，快速整理相册：上滑收藏，下滑删除（碎纸机/火烧/粉碎仪式），左右翻页。" />
 <link rel="stylesheet" href="styles.css" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23D8F26E'/><text x='50' y='66' font-size='52' text-anchor='middle' font-family='sans-serif'>◐</text></svg>" />
 </head>
@@ -74,7 +74,7 @@
         <ul>
           <li><b>左右滑</b> 上一张 / 下一张</li>
           <li><b>上滑</b> 收藏，闪白色收藏胶囊</li>
-          <li><b>下滑</b> 删除，闪红色删除胶囊，照片碎粒消失</li>
+          <li><b>下滑</b> 删除，闪红色删除胶囊，按删除仪式碎纸/火烧/飘海/粉碎</li>
           <li>平时全屏无 UI，只有操作时才闪胶囊</li>
         </ul>
       </div>
@@ -98,6 +98,18 @@
       <div class="review-counter" id="reviewCounter">1 / 0</div>
       <div class="review-exit" id="reviewExit">‹ 返回</div>
       <div id="particleLayer"></div>
+      <div id="ritualLayer"></div>
+      <div id="shredderUI" hidden>
+        <div class="shredder-slot"></div>
+        <div class="shredder-slot-bar"></div>
+        <div class="shredder-label">碎纸机</div>
+      </div>
+      <div id="matchUI" hidden>
+        <div class="match"><div class="match-stick"></div><div class="match-head"></div></div>
+        <div class="flame"></div>
+        <div class="flame-label">点火</div>
+      </div>
+      <canvas id="ashCanvas"></canvas>
       <div class="undo-pill" id="undoPill">已操作 <button id="undoBtn">撤销</button></div>
       <div class="done-sheet" id="doneSheet" hidden>
         <h2>这轮刷完了 🎉</h2>
@@ -120,6 +132,13 @@
         <button id="segDirect">🗑 直接删除</button>
       </div>
       <p class="seg-note" id="segNote">开回收站时，误删还能恢复；直接删除会跳过回收站。</p>
+      <div class="filter-bar filter-bar-sm" id="ritualFilterBarTrash" role="radiogroup" aria-label="删除仪式滤镜">
+        <button class="filter-item" data-ritual="shredder" role="radio" aria-checked="false"><span class="filter-ico">🖥️</span><span class="filter-name">碎纸机</span></button>
+        <button class="filter-item" data-ritual="burn" role="radio" aria-checked="false"><span class="filter-ico">🔥</span><span class="filter-name">火烧</span></button>
+        <button class="filter-item" data-ritual="sea" role="radio" aria-checked="false"><span class="filter-ico">🌊</span><span class="filter-name">飘海</span></button>
+        <button class="filter-item seg-on" data-ritual="shred" role="radio" aria-checked="true"><span class="filter-ico">✨</span><span class="filter-name">粉碎</span></button>
+      </div>
+      <p class="seg-note" id="ritualPreviewTrash">删除仪式：粉碎</p>
 
       <div class="trash-summary">
         <span>已选 <strong id="trashSelected">0</strong> 张</span>
@@ -150,6 +169,17 @@
       <p class="page-sub">都在本地，不上传照片。</p>
 
       <div class="setting-card">
+        <h3>删除仪式</h3>
+        <div class="filter-bar" id="ritualFilterBar" role="radiogroup" aria-label="删除仪式滤镜">
+          <button class="filter-item" data-ritual="shredder" role="radio" aria-checked="false"><span class="filter-ico">🖥️</span><span class="filter-name">碎纸机</span><span class="filter-preview">吸入撕条</span></button>
+          <button class="filter-item" data-ritual="burn" role="radio" aria-checked="false"><span class="filter-ico">🔥</span><span class="filter-name">火烧</span><span class="filter-preview">点火焦边</span></button>
+          <button class="filter-item" data-ritual="sea" role="radio" aria-checked="false"><span class="filter-ico">🌊</span><span class="filter-name">飘海</span><span class="filter-preview">剪碎飘走</span></button>
+          <button class="filter-item seg-on" data-ritual="shred" role="radio" aria-checked="true"><span class="filter-ico">✨</span><span class="filter-name">粉碎</span><span class="filter-preview">碎粒散开</span></button>
+        </div>
+        <p class="seg-note" id="ritualPreview">当前：粉碎 · 碎粒散开。点胶囊切换，下滑删除时只播对应仪式。</p>
+      </div>
+
+      <div class="setting-card">
         <h3>删除方式</h3>
         <label class="radio-row"><input type="radio" name="delMode" value="trash" checked> 放入回收站（可恢复）</label>
         <label class="radio-row"><input type="radio" name="delMode" value="direct"> 直接删除（跳过回收站）</label>
@@ -173,7 +203,7 @@
 
       <div class="about-card">
         <h3>关于 SwipePick</h3>
-        <p>借鉴 CleanSweep、PhotoSwipe 等项目的滑动收件箱、撤销、会话统计，做了轻量网页版：上滑收藏、下滑粉碎删、左右翻页，回收站与直接删可切。</p>
+        <p>借鉴 CleanSweep、PhotoSwipe 等项目的滑动收件箱、撤销、会话统计，做了轻量网页版：上滑收藏、下滑删除（碎纸机/火烧/粉碎三种仪式可切）、左右翻页，回收站与直接删可切。</p>
       </div>
     </div>
     <nav class="tabbar">
@@ -184,6 +214,6 @@
   </section>
 </div>
 
-<script src="app.js?v=2"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

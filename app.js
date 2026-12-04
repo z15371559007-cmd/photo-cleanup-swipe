@@ -1,5 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v3 新增：删除仪式「碎纸机 / 火烧」可切（设置页胶囊切换），保留粉碎版；去掉 GPU 字段、纸条层偏移修正。
 // v2 修复：
 //  1) 丝滑手势：全程 requestAnimationFrame + translate3d/rotate/scale（GPU 合成层），
 //     will-change + backface-visibility，touch-action:none，速度甩动 fling，
@@ -33,7 +34,7 @@ function load(){
   }catch{}
   return null;
 }
-let state = load() || { photos:[...defaultPhotos], queue:[], idx:0, trash:[], favs:[], session:{deleted:0,fav:0,kept:0}, settings:{mode:'trash', sensitivity:80, reduceMotion:false, sortNewest:true}, history:[] };
+let state = load() || { photos:[...defaultPhotos], queue:[], idx:0, trash:[], favs:[], session:{deleted:0,fav:0,kept:0}, settings:{mode:'trash', ritual:'shred', sensitivity:80, reduceMotion:false, sortNewest:true}, history:[] };
 save();
 
 let drag = {active:false, sx:0, sy:0, dx:0, dy:0, vx:0, vy:0, samples:[], raf:0};
@@ -312,22 +313,38 @@ async function commitTrash(p){
   const img = $('#reviewImg');
   pushHistory('trash', p.id);
   state.session.deleted++;
-  img.style.transform = 'translate3d(0,0,0)';
-  if(state.settings.reduceMotion){ img.style.opacity='0'; await wait(200); }
-  else { await shredAnimation(img); }
+  const ritual = (state.settings && state.settings.ritual) || 'shred';
+  if(ritual === 'shredder'){ await shredderAnimation(img); }
+  else if(ritual === 'burn'){ await burnAnimation(img); }
+  else if(ritual === 'sea'){ await seaAnimation(img); }
+  else {
+    img.style.transform = 'translate3d(0,0,0)';
+    if(state.settings.reduceMotion){ img.style.opacity='0'; await wait(200); }
+    else { await shredAnimation(img); }
+  }
   state.trash.push(p.id);
   state.idx++; save(); renderReview(); showUndo('已移到待删除');
 }
+function fitImageRect(img){
+  const stageRect = $('#reviewStage').getBoundingClientRect();
+  const r = img.getBoundingClientRect();
+  if(r.width > 2 && r.height > 2) return r;
+  // 图片还没渲染 / object-fit cover 的实际内容框：退化到 stage 全尺寸
+  return { left: stageRect.left, top: stageRect.top, width: stageRect.width, height: stageRect.height };
+}
 function shredAnimation(img){
   return new Promise(res=>{
-    const rect = img.getBoundingClientRect();
+    const rect = fitImageRect(img);
     const layer = $('#particleLayer'); layer.innerHTML='';
     const cols=6, rows=8, tw=rect.width/cols, th=rect.height/rows;
     const src = img.dataset.src || img.src;
+    // 粒子定位按 rect 相对 stage 的偏移
+    const stageRect = $('#reviewStage').getBoundingClientRect();
+    const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
     for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
       const d=document.createElement('div');
       d.className='particle';
-      d.style.left=(c*tw)+'px'; d.style.top=(r*th)+'px';
+      d.style.left=(offX + c*tw)+'px'; d.style.top=(offY + r*th)+'px';
       d.style.width=tw+'px'; d.style.height=th+'px';
       d.style.backgroundImage=`url(${src})`;
       d.style.backgroundSize=`${rect.width}px ${rect.height}px`;
@@ -338,6 +355,216 @@ function shredAnimation(img){
     }
     img.style.opacity='0';
     setTimeout(()=>{ layer.innerHTML=''; img.style.opacity='1'; res(); }, 780);
+  });
+}
+/* ===== 仪式 1：碎纸机 =====
+   照片先被下滑带到屏幕底部中央的黑色槽口，压扁吸入，
+   然后撕成竖条纸屑旋转掉落消失。只在操作时出现。 */
+async function shredderAnimation(img){
+  const stage = $('#reviewStage');
+  const stageRect = stage.getBoundingClientRect();
+  const rect = fitImageRect(img);
+  const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
+  const slotEl = $('#shredderUI');
+  const slotRect = slotEl.querySelector('.shredder-slot').getBoundingClientRect();
+  const slotY = slotRect.top - stageRect.top;
+  slotEl.hidden = false;
+  // 1) 照片往槽口下沉
+  img.style.transition = 'none'; img.style.opacity = '1';
+  const sinkTargetY = slotY - 8;
+  const sink = img.animate([
+    { transform: img.style.transform || 'translate3d(0,0,0)' },
+    { transform: `translate3d(0px, ${Math.max(0, sinkTargetY - 0)}px, 0) scaleY(.55) scaleX(1.04)` }
+  ], { duration: 420, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+  await sink.finished.catch(()=>{}); try{sink.cancel()}catch{}
+  img.style.transform = `translate3d(0px, ${Math.max(0, sinkTargetY)}px, 0) scaleY(.55) scaleX(1.04)`;
+  // 小震动一下，模拟吞纸
+  const shake = img.animate([
+    { transform: img.style.transform }, { transform: `translate3d(-4px,${sinkTargetY+2}px,0) scaleY(.45)` },
+    { transform: `translate3d(4px,${sinkTargetY+2}px,0) scaleY(.42) scaleX(1.02)` },
+    { transform: `translate3d(0px,${sinkTargetY}px,0) scaleY(.45)` }
+  ], { duration: 260, easing: 'ease-in-out', fill: 'forwards' });
+  await shake.finished.catch(()=>{}); try{shake.cancel()}catch{}
+  // 2) 竖条纸屑
+  const layer = $('#ritualLayer'); layer.innerHTML='';
+  const src = img.dataset.src || img.src;
+  const strips = 9, stripW = rect.width / strips;
+  for(let i=0;i<strips;i++){
+    const st = document.createElement('div');
+    st.className = 'shred-strip';
+    st.style.left = (offX + i*stripW) + 'px';
+    st.style.top = (offY + sinkTargetY) + 'px';
+    st.style.width = stripW + 'px';
+    st.style.height = Math.min(rect.height*0.5, (stageRect.height - sinkTargetY - 20)) + 'px';
+    st.style.setProperty('--strip-src', `url(${src})`);
+    st.style.setProperty('--strip-size', `${rect.width}px ${rect.height}px`);
+    st.style.backgroundPosition = `-${i*stripW}px -${sinkTargetY*0.55}px`;
+    layer.appendChild(st);
+    const dx = (i - strips/2) * (8 + Math.random()*14);
+    const dy = 220 + Math.random()*160;
+    const rot = (i%2?1:-1) * (10 + Math.random()*36);
+    st.animate([
+      { transform:'translate3d(0,0,0) rotate(0deg)', opacity:1 },
+      { transform:`translate3d(${dx}px,${dy}px,0) rotate(${rot}deg)`, opacity:0 }
+    ], { duration: 620 + Math.random()*300, delay: i*34, easing: 'cubic-bezier(.3,.6,.4,1)', fill:'forwards' });
+  }
+  img.style.opacity = '0';
+  await wait(980);
+  layer.innerHTML='';
+  slotEl.hidden = true;
+  img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)';
+}
+/* ===== 仪式 2：火烧 =====
+   火柴划一下 -> 火苗从底部往上窜 -> 边缘焦黑卷边 + 灰烬上升 -> 烧完消失 */
+async function burnAnimation(img){
+  const stage = $('#reviewStage');
+  const stageRect = stage.getBoundingClientRect();
+  const rect = fitImageRect(img);
+  const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
+  const layer = $('#ritualLayer');
+  const matchUI = $('#matchUI');
+  img.style.transition='none'; img.style.opacity='1';
+  img.style.transform='translate3d(0,0,0)';
+  img.style.filter='';
+  // 火柴从右下划进来，停在照片底部中央
+  const matchX = offX + rect.width/2 - 20;
+  const matchY = offY + rect.height - 96;
+  matchUI.hidden = false;
+  matchUI.style.left = (matchX + 70) + 'px';
+  matchUI.style.top = (matchY + 30) + 'px';
+  const flameEl = matchUI.querySelector('.flame');
+  flameEl.style.opacity = '0'; flameEl.style.transform = 'scale(.2)';
+  img.style.filter = 'brightness(1.12) saturate(1.08)';
+  const strike = matchUI.querySelector('.match').animate([
+    { transform:'translate3d(70px,26px,0) rotate(28deg)' },
+    { transform:'translate3d(0,0,0) rotate(0deg)' }
+  ], { duration: 340, easing:'cubic-bezier(.2,.7,.3,1)', fill:'forwards' });
+  await strike.finished.catch(()=>{}); try{strike.cancel()}catch{}
+  matchUI.querySelector('.match').style.transform='translate3d(0,0,0) rotate(0deg)';
+  // 火苗长出来
+  const flame = flameEl.animate([
+    { opacity:0, transform:'scale(.2) translateY(8px)' },
+    { opacity:1, transform:'scale(1.05) translateY(0)', offset:.55 },
+    { opacity:1, transform:'scale(.96) translateY(0)' }
+  ], { duration: 300, easing:'ease-out', fill:'forwards' });
+  await flame.finished.catch(()=>{}); try{flame.cancel()}catch{}
+  flameEl.style.opacity='1'; flameEl.style.transform='scale(1)';
+  // 火苗晃动 + 焦黑从底部往上
+  const flicker = flameEl.animate([
+    { transform:'scale(1) rotate(-2deg)' }, { transform:'scale(1.07) rotate(2deg)' },
+    { transform:'scale(.95) rotate(-1deg)' }, { transform:'scale(1.03) rotate(1deg)' }
+  ], { duration: 220, easing:'ease-in-out', fill:'forwards' });
+  const mask = document.createElement('div');
+  mask.className='burn-mask';
+  mask.style.left=offX+'px'; mask.style.top=offY+'px';
+  mask.style.width=rect.width+'px'; mask.style.height=rect.height+'px';
+  mask.style.opacity='0';
+  layer.appendChild(mask);
+  const burn = mask.animate([
+    { opacity:0, transform:'translate3d(0,40px,0)' },
+    { opacity:.55, transform:'translate3d(0,10px,0)', offset:.4 },
+    { opacity:.92, transform:'translate3d(0,0,0) scaleY(1.02)' }
+  ], { duration: 900, easing:'cubic-bezier(.3,.6,.3,1)', fill:'forwards' });
+  const char = img.animate([
+    { filter:'brightness(1.12) saturate(1.08)' },
+    { filter:'brightness(.72) contrast(1.18) saturate(.5) sepia(.55)' }
+  ], { duration: 900, easing:'ease-out', fill:'forwards' });
+  // 灰烬 Canvas（粒子上升，可退场）
+  const ashDone = ashParticles(stageRect, rect, offX, offY, 1100);
+  await Promise.all([burn.finished.catch(()=>{}), char.finished.catch(()=>{}), ashDone]);
+  try{burn.cancel()}catch{}; try{char.cancel()}catch{}; try{flicker.cancel()}catch{}
+  flameEl.style.opacity='0';
+  layer.innerHTML='';
+  matchUI.hidden = true;
+  img.style.opacity='0'; img.style.filter=''; img.style.transform='translate3d(0,0,0)';
+  const reset = img.animate([{opacity:0},{opacity:1}], {duration:1, fill:'forwards'});
+  await reset.finished.catch(()=>{}); try{reset.cancel()}catch{}
+}
+/* ===== 仪式 3：剪碎了随风飘向大海 =====
+   照片先剪成小碎片，碎片随海风起伏、往画面远处/海面方向飘走淡出（蓝绿海风感）。 */
+async function seaAnimation(img){
+  const stage = $('#reviewStage');
+  const stageRect = stage.getBoundingClientRect();
+  const rect = fitImageRect(img);
+  const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
+  const layer = $('#ritualLayer');
+  img.style.transition='none'; img.style.opacity='1'; img.style.transform='translate3d(0,0,0)'; img.style.filter='';
+  // 海面微光层（只在操作时浮现）
+  const glow = document.createElement('div');
+  glow.className='sea-glow'; glow.style.opacity='0';
+  layer.appendChild(glow);
+  const glowAnim = glow.animate([{opacity:0},{opacity:1,offset:.35},{opacity:0}],{duration:1500,easing:'ease-in-out',fill:'forwards'});
+  // 剪碎成小片
+  const cols=7, rows=10, tw=rect.width/cols, th=rect.height/rows;
+  const src = img.dataset.src || img.src;
+  const cx = offX + rect.width/2, cy = offY + rect.height*0.06; // 远处海面方向：画面上方的消失点
+  const wind = (Math.random()<.5?-1:1)*(30+Math.random()*70); // 海风横向
+  for(let r=0;r<rows;r++) for(let col=0;col<cols;col++){
+    const d=document.createElement('div');
+    d.className='sea-piece';
+    const px = offX + col*tw, py = offY + r*th;
+    d.style.left=px+'px'; d.style.top=py+'px';
+    d.style.width=tw+'px'; d.style.height=th+'px';
+    d.style.backgroundImage=`url(${src})`;
+    d.style.backgroundSize=`${rect.width}px ${rect.height}px`;
+    d.style.backgroundPosition=`-${col*tw}px -${r*th}px`;
+    layer.appendChild(d);
+    // 终点：向消失点飘，越远越小（透视），随风起伏
+    const dx = (cx - px)*1.05 + wind + (Math.random()-.5)*40;
+    const dy = (cy - py) - 40 + (Math.random()-.5)*30; // 往上飘向远处海面
+    const wobble = (Math.random()-.5)*90; // 起伏
+    const scale = 0.18 + Math.random()*0.22;
+    const rot = (Math.random()-.5)*260;
+    const dur = 1100 + Math.random()*500;
+    const delay = (r*22 + Math.random()*120);
+    d.animate([
+      { transform:'translate3d(0,0,0) rotate(0deg) scale(1)', opacity:1 },
+      { transform:`translate3d(${dx*0.45 + wobble}px, ${dy*0.4 - 18}px, 0) rotate(${rot*0.35}deg) scale(${1-(1-scale)*0.35})`, opacity:.9, offset:.45, easing:'ease-out' },
+      { transform:`translate3d(${dx + wobble*0.6}px, ${dy}px, 0) rotate(${rot}deg) scale(${scale})`, opacity:0 }
+    ], { duration: dur, delay, easing:'cubic-bezier(.25,.6,.35,1)', fill:'forwards' });
+  }
+  img.style.opacity='0';
+  await Promise.all([glowAnim.finished.catch(()=>{}), wait(1650)]);
+  try{glowAnim.cancel()}catch{}
+  layer.innerHTML='';
+  img.style.opacity='1'; img.style.transform='translate3d(0,0,0)';
+}
+function ashParticles(stageRect, rect, offX, offY, totalMs){
+  return new Promise(res=>{
+    const cv = $('#ashCanvas');
+    if(!cv.getContext){ setTimeout(res, totalMs); return; }
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    cv.width = stageRect.width*dpr; cv.height = stageRect.height*dpr;
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+    const N = 70, parts = [];
+    for(let i=0;i<N;i++){
+      parts.push({
+        x: offX + Math.random()*rect.width,
+        y: offY + rect.height - Math.random()*rect.height*0.35,
+        vx: (Math.random()-.5)*1.4, vy: -(0.9 + Math.random()*2.2),
+        r: 1 + Math.random()*3.2, life: 0, max: 55 + Math.random()*40,
+        hue: Math.random()<.45 ? '255,'+Math.floor(120+Math.random()*80)+',20' : '60,55,45'
+      });
+    }
+    const t0 = performance.now(); let raf = 0;
+    function frame(now){
+      ctx.clearRect(0,0,stageRect.width,stageRect.height);
+      let alive = false;
+      for(const q of parts){
+        q.life++; q.x += q.vx; q.y += q.vy; q.vy -= 0.012; q.vx += (Math.random()-.5)*0.08;
+        const fade = Math.max(0, 1 - q.life/q.max);
+        if(fade>0){
+          alive = true;
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, q.r*fade+0.4, 0, Math.PI*2);
+          ctx.fillStyle = `rgba(${q.hue},${(0.85*fade).toFixed(3)})`;
+          ctx.fill();
+        }
+      }
+      if(alive && now - t0 < totalMs + 700) raf = requestAnimationFrame(frame);
+      else { ctx.clearRect(0,0,stageRect.width,stageRect.height); res(); }
+    }
+    raf = requestAnimationFrame(frame);
   });
 }
 function showUndo(text){
@@ -401,11 +628,24 @@ $('#restoreAllBtn').addEventListener('click', ()=>{ state.trash=[]; save(); rend
 
 // Settings
 function syncSettings(){
+  if(!state.settings.ritual) state.settings.ritual='shred';
+  const r = state.settings.ritual;
+  document.querySelectorAll('.filter-item[data-ritual]').forEach(b=>{
+    const on = b.dataset.ritual === r;
+    b.classList.toggle('seg-on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const names = { shredder:'碎纸机 · 吸入撕条', burn:'火烧 · 点火焦边', sea:'飘海 · 剪碎飘走', shred:'粉碎 · 碎粒散开' };
+  const pv = $('#ritualPreview'); if(pv) pv.textContent = '当前：' + (names[r]||names.shred) + '。点胶囊切换，下滑删除时只播对应仪式。';
+  const pvt = $('#ritualPreviewTrash'); if(pvt) pvt.textContent = '删除仪式：' + (names[r]||names.shred);
   document.querySelectorAll('input[name=delMode]').forEach(r=>r.checked=(r.value===state.settings.mode));
   $('#sensitivity').value=state.settings.sensitivity; $('#sensVal').textContent=state.settings.sensitivity+'px';
   $('#reduceMotion').checked=state.settings.reduceMotion; $('#sortNewest').checked=state.settings.sortNewest;
 }
 document.querySelectorAll('input[name=delMode]').forEach(r=>r.addEventListener('change', ()=>{ state.settings.mode=r.value; save(); renderTrash(); }));
+document.querySelectorAll('.filter-item[data-ritual]').forEach(b=>{
+  b.addEventListener('click', ()=>{ state.settings.ritual=b.dataset.ritual; save(); syncSettings(); });
+});
 $('#sensitivity').addEventListener('input', e=>{ state.settings.sensitivity=+e.target.value; $('#sensVal').textContent=e.target.value+'px'; save(); });
 $('#reduceMotion').addEventListener('change', e=>{ state.settings.reduceMotion=e.target.checked; save(); });
 $('#sortNewest').addEventListener('change', e=>{ state.settings.sortNewest=e.target.checked; save(); renderHome(); });
