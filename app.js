@@ -1,5 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v10 碎纸机1秒干净版：0-250变条/250-750卷曲消散/1000换图，删吸入抖动压扁纸屑槽UI；火烧/飘海/粉碎保持v9引擎
 // v9 仪式全优化：火烧去 filter/backdrop-filter/逐像素，3 层 char/flame/ember 预渲染固定步进，碎纸机/飘海/粉碎单 rAF 对象池，全局清回流动画
 // v8 仪式 60fps：offscreen 预渲染切片 + 单 rAF 主循环 + 纯 transform/opacity，删掉逐片 WAAPI 和 backdrop-filter/filter 逐帧动画。
 // v7 去缩放：删除下一张随偏移 scale 放大（0.92→1.0），下一张保持静态原尺寸、滑动时不动、去掉 will-change，只剩顶层卡 translate3d+rotate 跟手。
@@ -428,41 +429,31 @@ function shredAnimation(img){
     res();
   });
 }
-/* ===== 仪式 1：碎纸机（v8 重做）=====
-   相1 照片下沉压扁（320ms 单 rAF）；相2 小幅抖动（130ms）；相3 竖条直落（650ms 单 rAF）。
-   原图与纸条层不同时全屏渲染（切换那 1 帧原图已 opacity 0）。 */
+/* ===== 仪式 1：碎纸机（v10 1秒干净版，用户精确定义）=====
+   0–250ms 直接变细竖条（无吸入/抖动/压扁/槽UI）；250–750ms 条向下卷曲消散（rotate+translateY+scaleY 模拟卷曲）；
+   750–1000ms 透明消失，1000ms 整换图。单 rAF 1000ms，纯 transform/opacity，offscreen 预渲染。 */
 async function shredderAnimation(img){
   const stage = $('#reviewStage');
-  const slotEl = $('#shredderUI');
   const stageRect = stage.getBoundingClientRect();
-  const slotRect = slotEl.querySelector('.shredder-slot').getBoundingClientRect();
-  const slotY = slotRect.top - stageRect.top;
-  const sinkY = Math.max(0, slotY - 30);
-  slotEl.hidden = false;
-  img.style.transition = 'none'; img.style.opacity = '1';
-  /* 相1：下沉 + 压扁 */
-  await _rafAnim(320, t=>{
-    const e = t * t; /* easeIn 加速下滑 */
-    img.style.transform = `translate3d(0px, ${(sinkY * e).toFixed(1)}px, 0) scaleY(${(1 - e * 0.42).toFixed(3)}) scaleX(${(1 + e * 0.04).toFixed(3)})`;
-  });
-  /* 相2：小幅抖动模拟吞纸（幅度 ≤4px） */
-  await _rafAnim(130, t=>{
-    const s = Math.sin(t * Math.PI * 3) * (1 - t) * 3;
-    img.style.transform = `translate3d(${s.toFixed(1)}px, ${sinkY}px, 0) scaleY(0.58) scaleX(1.03)`;
-  });
-  /* 预渲染 9 条竖条，切片一次画好 */
-  const { tiles, tw, th } = _makeTiles(img, 9, 1);
-  const stripH = Math.min(th * 0.52, stageRect.height - sinkY - 24);
+  const slotEl = $('#shredderUI');
+  if(slotEl) slotEl.hidden = true; /* 1秒版：全程不出现碎纸口 UI */
+  img.style.transition = 'none'; img.style.opacity = '0'; img.style.willChange = 'auto';
+  /* 预渲染细竖条：14 条满高，条宽一致，覆盖原图全高 */
+  const STRIPS = 14;
+  const { tiles, tw, th } = _makeTiles(img, STRIPS, 1);
   const layer = $('#ritualLayer'); layer.innerHTML = '';
-  const els = [], factors = [];
-  for(let i = 0; i < 9; i++){
+  const els = [];
+  for(let i = 0; i < STRIPS; i++){
     const d = document.createElement('div');
     d.className = 'shred-strip';
     d.style.left = (i * tw) + 'px';
-    d.style.top = sinkY + 'px';
+    d.style.top = '0px';
     d.style.width = tw + 'px';
-    d.style.height = stripH + 'px';
+    d.style.height = th + 'px';
     d.style.overflow = 'hidden';
+    d.style.transform = 'translate3d(0px, 0px, 0)';
+    d.style.opacity = '1';
+    d.style.transformOrigin = '50% 50%';
     const cv = tiles[i];
     cv.style.width = tw + 'px';
     cv.style.height = th + 'px';
@@ -470,24 +461,32 @@ async function shredderAnimation(img){
     d.appendChild(cv);
     layer.appendChild(d);
     els.push(d);
-    factors.push({
-      dx: (i - 4) * (9 + (i % 3) * 7),
-      dy: 240 + (i % 4) * 55,
-      rot: (i % 2 ? 1 : -1) * (12 + (i % 4) * 9)
-    });
   }
-  img.style.opacity = '0'; img.style.willChange = 'auto'; /* 同帧切换：原图退（去 will-change），纸条层独占一个 will-change */
-  /* 相3：竖条单 rAF 直落 */
-  await _rafAnim(650, t=>{
-    const e = t * t; /* 加速掉落 */
+  const drop = Math.round(stageRect.height * 0.55);
+  /* 单 rAF 共 1000ms：0-0.25 静保持条，0.25-0.75 卷曲下落，0.75-1 透明收尾 */
+  await _rafAnim(1000, t=>{
+    if(t < 0.25){
+      /* 变条后静止展示，不动 */
+      return;
+    }
+    const c = t < 0.75 ? (t - 0.25) / 0.5 : 1; /* 卷曲进度 0..1 */
+    const fade = t < 0.75 ? Math.max(0, Math.min(1, (c - 0.25) / 0.75)) : Math.max(0, 1 - (t - 0.75) / 0.25);
+    const cc = c * c; /* 加速下落 */
     for(let i = 0; i < els.length; i++){
-      const f = factors[i];
-      els[i].style.transform = `translate3d(${(f.dx * e).toFixed(1)}px, ${(f.dy * e).toFixed(1)}px, 0) rotate(${(f.rot * e).toFixed(1)}deg)`;
-      els[i].style.opacity = String(1 - Math.max(0, (t - 0.62) / 0.38));
+      const dir = (i % 2 === 0) ? 1 : -1;
+      const rot = dir * cc * 28;
+      const ty = drop * cc;
+      const tx = (i - (STRIPS - 1) / 2) * cc * 2.2;
+      const sy = (1 - cc * 0.72).toFixed(3);
+      const sx = (1 + cc * 0.06).toFixed(3);
+      els[i].style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg) scale(${sx}, ${sy})`;
+      /* 250-750 基本不透明（仅 0.25 后轻淡），750-1000 全淡 */
+      els[i].style.opacity = t < 0.75 ? String(1 - fade * 0.25) : String(Math.max(0, 1 - (t - 0.75) / 0.25));
     }
   });
-  layer.innerHTML = ''; slotEl.hidden = true;
-  img.style.willChange = 'transform,opacity'; img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)';
+  layer.innerHTML = '';
+  if(slotEl) slotEl.hidden = true;
+  img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)'; img.style.willChange = 'transform,opacity';
 }
 /* ===== 仪式 2：火烧（v8：删掉 filter 逐帧动画，只用 mask transform/opacity + 火苗 + 灰烬）===== */
 async function burnAnimation(img){
@@ -691,7 +690,7 @@ function syncSettings(){
     b.classList.toggle('seg-on', on);
     b.setAttribute('aria-checked', on ? 'true' : 'false');
   });
-  const names = { shredder:'碎纸机 · 吸入撕条', burn:'火烧 · 点火焦边', sea:'飘海 · 剪碎飘走', shred:'粉碎 · 碎粒散开' };
+  const names = { shredder:'碎纸机 · 变条卷曲', burn:'火烧 · 点火焦边', sea:'飘海 · 剪碎飘走', shred:'粉碎 · 碎粒散开' };
   const pv = $('#ritualPreview'); if(pv) pv.textContent = '当前：' + (names[r]||names.shred) + '。点胶囊切换，下滑删除时只播对应仪式。';
   const pvt = $('#ritualPreviewTrash'); if(pvt) pvt.textContent = '删除仪式：' + (names[r]||names.shred);
   document.querySelectorAll('input[name=delMode]').forEach(r=>r.checked=(r.value===state.settings.mode));
