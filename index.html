@@ -124,15 +124,23 @@
         <svg class="shredder-svg" viewBox="0 0 220 96" width="220" height="96" aria-hidden="true">
           <defs>
             <linearGradient id="shredBody" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#E8EBEE"/><stop offset="0.38" stop-color="#B8BDC3"/><stop offset="0.75" stop-color="#8E959D"/><stop offset="1" stop-color="#6E757D"/>
+              <stop offset="0" stop-color="#F2F4F6"/><stop offset="0.35" stop-color="#C9CED4"/><stop offset="0.72" stop-color="#9BA3AB"/><stop offset="1" stop-color="#7A828A"/>
+            </linearGradient>
+            <linearGradient id="shredCap" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#6E757D"/><stop offset="0.5" stop-color="#B9BFC6"/><stop offset="1" stop-color="#828A92"/>
             </linearGradient>
             <linearGradient id="shredSlot" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#0A0A0A"/><stop offset="1" stop-color="#23272B"/>
             </linearGradient>
           </defs>
-          <rect x="6" y="10" width="208" height="76" rx="38" fill="url(#shredBody)"/>
-          <rect x="6" y="10" width="208" height="76" rx="38" fill="none" stroke="#5A6169" stroke-width="1.5" opacity="0.6"/>
-          <rect x="14" y="16" width="192" height="18" rx="9" fill="rgba(255,255,255,0.55)"/>
+          <!-- 卷轴：粗圆柱机身 + 两端圆形轴头/端盖，正面进纸口缝 -->
+          <ellipse cx="22" cy="48" rx="15" ry="36" fill="url(#shredCap)" stroke="#5A6169" stroke-width="1.5"/>
+          <ellipse cx="198" cy="48" rx="15" ry="36" fill="url(#shredCap)" stroke="#5A6169" stroke-width="1.5"/>
+          <rect x="14" y="10" width="192" height="76" rx="38" fill="url(#shredBody)"/>
+          <rect x="14" y="10" width="192" height="76" rx="38" fill="none" stroke="#5A6169" stroke-width="1.5" opacity="0.6"/>
+          <circle cx="22" cy="48" r="5" fill="#5A6169" opacity="0.85"/>
+          <circle cx="198" cy="48" r="5" fill="#5A6169" opacity="0.85"/>
+          <rect x="30" y="15" width="160" height="15" rx="7.5" fill="rgba(255,255,255,0.62)"/>
           <rect x="28" y="38" width="164" height="10" rx="5" fill="url(#shredSlot)"/>
           <rect x="28" y="38" width="164" height="10" rx="5" fill="none" stroke="#000" stroke-width="1" opacity="0.7"/>
           <rect x="28" y="56" width="164" height="3" rx="1.5" fill="rgba(0,0,0,0.28)"/>
@@ -247,6 +255,6 @@
 </div>
 
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));}</script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

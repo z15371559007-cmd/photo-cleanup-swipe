@@ -100,7 +100,7 @@ input[type=range]{width:100%;accent-color:#111}
 /* ===== 删除仪式：只在操作时出现，平时全屏无 UI ===== */
 #ashCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
 #ritualLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
-/* 碎纸机 v11：正面银色圆柱机身，固定屏幕下端，只在删除动画时出现；盖在照片层之上做遮挡 */
+/* 碎纸机 v12：卷轴圆柱机身，固定屏幕下端，只在删除动画时出现；盖在照片层之上做遮挡 */
 #shredderUI{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:7;pointer-events:none;filter:drop-shadow(0 14px 22px rgba(0,0,0,.45))}
 #shredderUI .shredder-svg{display:block}
 .shred-strip{position:absolute;top:0;pointer-events:none;will-change:transform,opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden}

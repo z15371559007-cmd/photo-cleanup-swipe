@@ -1,6 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
-// v11 碎纸机正面版：银色圆柱机身固定屏底(盖照片层遮挡)，照片沿中线滑下穿进纸口、下沿吐条，1s单rAF纯transform/opacity
+// v12 碎纸机卷轴版：卷轴机身固定屏底，48条等宽细纸条整齐吐出、从上往下匀速收没（底锚scaleY），无错落无旋转，1s单rAF纯transform/opacity
 // v10 碎纸机1秒干净版：0-250变条/250-750卷曲消散/1000换图，删吸入抖动压扁纸屑槽UI；火烧/飘海/粉碎保持v9引擎
 // v9 仪式全优化：火烧去 filter/backdrop-filter/逐像素，3 层 char/flame/ember 预渲染固定步进，碎纸机/飘海/粉碎单 rAF 对象池，全局清回流动画
 // v8 仪式 60fps：offscreen 预渲染切片 + 单 rAF 主循环 + 纯 transform/opacity，删掉逐片 WAAPI 和 backdrop-filter/filter 逐帧动画。
@@ -430,10 +430,12 @@ function shredAnimation(img){
     res();
   });
 }
-/* ===== 仪式 1：碎纸机 v11（正面圆柱 + 照片过机）=====
-   机身 #shredderUI z7 盖在照片 z2 与条层 z4 之上：照片下滑时上半被机身遮住（过机感）。
-   0-400ms 照片沿中线滑下穿进纸口（translateY 0→0.55H）；400-650ms 下沿吐出 14 条细纸条（scaleY 0→1，顶锚机身下沿，长出）；
-   650-1000ms 条向下卷曲消散（translateY 加速 + rotate + opacity）；1000ms 换图。单 rAF，纯 transform/opacity。 */
+/* ===== 仪式 1：碎纸机 v12（卷轴 + 48条整齐细条从上往下消失）=====
+   机身 #shredderUI z7 盖在照片 z2 与条层 z4 之上：照片下滑时下半被机身遮住（过机感）。
+   0-380ms 照片沿中线滑下穿进纸口（translateY 0→0.55H）；
+   250-600ms 下沿吐出 48 条等宽细纸条（scaleY 0→1，顶锚机身下沿，长出，全部同一时长同一曲线）；
+   600-985ms 整片从上往下收没：顶锚切底锚（scale=1 时切换无跳），scaleY 1→0 匀速，顶边下移、底边不动；
+   985-1000ms 整片透明清掉。无随机错落、无旋转、无平移散开。单 rAF，纯 transform/opacity。 */
 async function shredderAnimation(img){
   const stage = $('#reviewStage');
   const stageRect = stage.getBoundingClientRect();
@@ -445,63 +447,73 @@ async function shredderAnimation(img){
   img.style.transition = 'none'; img.style.opacity = '1'; img.style.filter = '';
   img.style.transform = 'translate3d(0,0,0)'; img.style.willChange = 'transform,opacity';
   if(ui) ui.hidden = false;
-  /* 预渲染细纸条：14 条覆盖出纸口宽度，中心区域取原图内容 */
-  const STRIPS = 14, beltW = 164, stripW = Math.floor(beltW / STRIPS);
+  /* 预渲染细纸条：48 条等宽覆盖进纸口宽度（beltW=164 对齐 SVG 进纸缝），取中心带内容 */
+  const STRIPS = 48, beltW = 164, stripW = beltW / STRIPS;
   const tiles = [];
   for(let i = 0; i < STRIPS; i++){
     const tc = document.createElement('canvas');
-    tc.width = stripW; tc.height = stripH;
+    tc.width = Math.max(1, Math.round(stripW)); tc.height = stripH;
     const cx = tc.getContext('2d');
-    const sx = (W - beltW) / 2 + i * stripW * (W / beltW); /* 取中心带内容 */
-    cx.drawImage(img, sx, 0, (W / beltW) * stripW, img.naturalHeight || H, 0, 0, stripW, stripH);
+    const sx = (W - beltW) / 2 + i * stripW * (W / beltW); /* 取中心带内容，与 14 条版同源 */
+    cx.drawImage(img, sx, 0, (W / beltW) * stripW, img.naturalHeight || H, 0, 0, tc.width, stripH);
     tiles.push(tc);
   }
   const layer = $('#ritualLayer'); layer.innerHTML = '';
   const els = [];
   for(let i = 0; i < STRIPS; i++){
+    const left = (W - beltW) / 2 + i * stripW;
     const d = document.createElement('div');
     d.className = 'shred-strip';
-    d.style.left = ((W - beltW) / 2 + i * stripW) + 'px';
+    d.style.left = left.toFixed(2) + 'px';
     d.style.top = mouthY + 'px';
-    d.style.width = stripW + 'px';
+    d.style.width = stripW.toFixed(2) + 'px';
     d.style.height = stripH + 'px';
     d.style.overflow = 'hidden';
     d.style.transformOrigin = '50% 0%';
     d.style.transform = 'translate3d(0px,0px,0) scaleY(0)';
     d.style.opacity = '0';
-    const cv = tiles[i]; cv.style.width = stripW + 'px'; cv.style.height = stripH + 'px'; cv.style.display = 'block';
+    const cv = tiles[i]; cv.style.width = stripW.toFixed(2) + 'px'; cv.style.height = stripH + 'px'; cv.style.display = 'block';
     d.appendChild(cv); layer.appendChild(d); els.push(d);
   }
   const feed = Math.round(H * 0.55);
+  let originSwitched = false;
   await _rafAnim(1000, t=>{
-    if(t < 0.4){
-      /* 照片滑下过机：机身遮住下半，配合出纸口条初一冒头 */
-      const f = t / 0.4, e = f * f * (3 - 2 * f); /* smoothstep */
+    if(t < 0.38){
+      /* 照片滑下过机：机身遮住下半，配合出纸口条初一冒头（条全部同步） */
+      const f = t / 0.38, e = f * f * (3 - 2 * f); /* smoothstep */
       img.style.transform = `translate3d(0px, ${(feed * e).toFixed(1)}px, 0)`;
-      const grow = Math.max(0, (t - 0.28) / 0.12);
-      for(let i = 0; i < els.length; i++){
-        els[i].style.opacity = String(Math.min(1, grow * 2));
-        els[i].style.transform = `translate3d(0px, 0px, 0) scaleY(${(Math.min(1, grow)).toFixed(3)})`;
-      }
-    } else if(t < 0.65){
-      /* 照片已过机，条继续长满 */
-      img.style.opacity = '0';
-      const c = (t - 0.4) / 0.25;
+      const grow = Math.max(0, Math.min(1, (t - 0.25) / 0.35)); /* 250-600ms 长满 */
       for(let i = 0; i < els.length; i++){
         els[i].style.opacity = '1';
-        els[i].style.transform = `translate3d(0px, 0px, 0) scaleY(${(0.9 + 0.1 * c).toFixed(3)})`;
+        els[i].style.transform = `translate3d(0px, 0px, 0) scaleY(${grow.toFixed(3)})`;
+      }
+    } else if(t < 0.60){
+      /* 照片已过机，条继续长满到 1 */
+      img.style.opacity = '0';
+      const grow = Math.min(1, 0.9 + (t - 0.38) / 0.22 * 0.1 + 0.1 * ((t - 0.25) / 0.35 >= 1 ? 1 : 0));
+      const full = Math.min(1, (t - 0.25) / 0.35);
+      for(let i = 0; i < els.length; i++){
+        els[i].style.opacity = '1';
+        els[i].style.transform = `translate3d(0px, 0px, 0) scaleY(${full.toFixed(3)})`;
+      }
+    } else if(t < 0.985){
+      /* 从上往下收没：scaleY 1→0，底锚，顶边匀速下移，全部同步 */
+      img.style.opacity = '0';
+      if(!originSwitched){
+        originSwitched = true;
+        for(let i = 0; i < els.length; i++) els[i].style.transformOrigin = '50% 100%';
+      }
+      const c = (t - 0.60) / 0.385; /* linear 匀速，不加速不散开 */
+      const sc = Math.max(0, 1 - c);
+      for(let i = 0; i < els.length; i++){
+        els[i].style.transform = `translate3d(0px, 0px, 0) scaleY(${sc.toFixed(3)})`;
+        els[i].style.opacity = '1';
       }
     } else {
-      /* 卷曲消散 */
+      /* 最后清掉 */
       img.style.opacity = '0';
-      const c = (t - 0.65) / 0.35, cc = c * c;
       for(let i = 0; i < els.length; i++){
-        const dir = (i % 2 === 0) ? 1 : -1;
-        const rot = dir * cc * 30;
-        const ty = Math.round(120 * cc);
-        const tx = (i - (STRIPS - 1) / 2) * cc * 1.8;
-        els[i].style.transform = `translate3d(${tx.toFixed(1)}px, ${ty}px, 0) rotate(${rot.toFixed(1)}deg) scaleY(${Math.max(0.15, 1 - cc * 0.5).toFixed(3)})`;
-        els[i].style.opacity = String(Math.max(0, 1 - Math.max(0, (c - 0.35) / 0.65)));
+        els[i].style.opacity = '0';
       }
     }
   });
