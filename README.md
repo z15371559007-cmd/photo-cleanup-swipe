@@ -52,6 +52,8 @@ npx serve .
 
 触摸/指针拖动 → 倾斜跟手 → 超阈值触发；下滑走 6×8 碎片粒子飞散淡出（`shredAnimation`）。
 
+v2（2026-12）：拖动全程 `requestAnimationFrame` + `translate3d/rotate/scale` GPU 合成，`touch-action:none` 防滚动回弹，速度甩动（fling）+ `cubic-bezier(.34,1.56,.64,1)` overshoot 回弹，下一张卡片随偏移 scale 放大，胶囊随偏移渐显。Demo 图换成 Picsum 固定不同 ID 的 20 张（`picsum.photos/id/<id>/600/900`，已逐张验 MD5 互不相同），进入审图前预加载+解码，失败走带编号备用图；旧 `swipepick_v1` 本地数据会自动迁到 v2 并换新图。
+
 ## License
 
 MIT
