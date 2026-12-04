@@ -100,11 +100,9 @@ input[type=range]{width:100%;accent-color:#111}
 /* ===== 删除仪式：只在操作时出现，平时全屏无 UI ===== */
 #ashCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
 #ritualLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
-/* 碎纸机：底部黑色槽口 + 吸入的纸条层 */
-#shredderUI{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:7;pointer-events:none;text-align:center}
-#shredderUI .shredder-slot{width:180px;height:26px;background:#111;border-radius:8px 8px 4px 4px;box-shadow:0 10px 24px rgba(0,0,0,.45),inset 0 4px 0 #2b2b2b}
-#shredderUI .shredder-slot-bar{width:168px;height:8px;margin:2px auto 0;background:#000;border-radius:99px;box-shadow:inset 0 2px 4px rgba(0,0,0,.8)}
-#shredderUI .shredder-label{margin-top:10px;display:inline-block;background:#111;color:#fff;font-size:12px;font-weight:700;padding:6px 14px;border-radius:99px}
+/* 碎纸机 v11：正面银色圆柱机身，固定屏幕下端，只在删除动画时出现；盖在照片层之上做遮挡 */
+#shredderUI{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:7;pointer-events:none;filter:drop-shadow(0 14px 22px rgba(0,0,0,.45))}
+#shredderUI .shredder-svg{display:block}
 .shred-strip{position:absolute;top:0;pointer-events:none;will-change:transform,opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .shred-strip canvas{display:block}
 .tile{position:absolute;pointer-events:none;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden}

@@ -121,9 +121,22 @@
       <div id="particleLayer"></div>
       <div id="ritualLayer"></div>
       <div id="shredderUI" hidden>
-        <div class="shredder-slot"></div>
-        <div class="shredder-slot-bar"></div>
-        <div class="shredder-label">碎纸机</div>
+        <svg class="shredder-svg" viewBox="0 0 220 96" width="220" height="96" aria-hidden="true">
+          <defs>
+            <linearGradient id="shredBody" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#E8EBEE"/><stop offset="0.38" stop-color="#B8BDC3"/><stop offset="0.75" stop-color="#8E959D"/><stop offset="1" stop-color="#6E757D"/>
+            </linearGradient>
+            <linearGradient id="shredSlot" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0A0A0A"/><stop offset="1" stop-color="#23272B"/>
+            </linearGradient>
+          </defs>
+          <rect x="6" y="10" width="208" height="76" rx="38" fill="url(#shredBody)"/>
+          <rect x="6" y="10" width="208" height="76" rx="38" fill="none" stroke="#5A6169" stroke-width="1.5" opacity="0.6"/>
+          <rect x="14" y="16" width="192" height="18" rx="9" fill="rgba(255,255,255,0.55)"/>
+          <rect x="28" y="38" width="164" height="10" rx="5" fill="url(#shredSlot)"/>
+          <rect x="28" y="38" width="164" height="10" rx="5" fill="none" stroke="#000" stroke-width="1" opacity="0.7"/>
+          <rect x="28" y="56" width="164" height="3" rx="1.5" fill="rgba(0,0,0,0.28)"/>
+        </svg>
       </div>
       <div id="matchUI" hidden>
         <div class="match"><div class="match-stick"></div><div class="match-head"></div></div>
@@ -234,6 +247,6 @@
 </div>
 
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));}</script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
