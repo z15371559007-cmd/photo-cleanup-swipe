@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#A9BD9B" />
+<title>照片整理 · SwipePick</title>
+<meta name="description" content="滑动审图，快速整理相册：上滑收藏，下滑粉碎删除，左右翻页。" />
+<link rel="stylesheet" href="styles.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23D8F26E'/><text x='50' y='66' font-size='52' text-anchor='middle' font-family='sans-serif'>◐</text></svg>" />
+</head>
+<body>
+<div id="app">
+  <!-- ================= HOME ================= -->
+  <section id="view-home" class="view active">
+    <div class="home-wrap">
+      <div class="home-hero">
+        <div class="hero-head">
+          <div class="avatar">小</div>
+          <div class="hero-title">
+            <strong>小雅</strong>
+            <span>相册清理助手</span>
+          </div>
+          <div class="hero-bell">🔔</div>
+          <div class="hero-bell">⚙️</div>
+        </div>
+        <h1>照片清理</h1>
+        <p>轻松整理相册，释放更多空间</p>
+        <div class="progress-track"><i id="heroProgress"></i></div>
+        <div class="hero-stats">
+          <span id="heroScanned">已扫描照片</span>
+          <strong id="heroCount">0 张</strong>
+        </div>
+        <div class="hero-actions">
+          <button class="pill-outline" id="albumPickerBtn">📷 <span id="albumName">全部相册</span> ⌄</button>
+          <button class="pill-black" id="startBtn">开始审图 <span>›</span></button>
+        </div>
+        <select id="albumSelect" hidden>
+          <option value="all">全部相册</option>
+          <option value="recent">最近一周</option>
+          <option value="fav">收藏夹</option>
+          <option value="imported">我导入的</option>
+        </select>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-card"><span class="stat-ico blue">🖼</span><strong id="statTotal">0</strong><span>照片总数</span></div>
+        <div class="stat-card"><span class="stat-ico orange">🗑</span><strong id="statPending">0</strong><span>待删除</span></div>
+        <div class="stat-card"><span class="stat-ico lime">⭐</span><strong id="statFav">0</strong><span>已收藏</span></div>
+      </div>
+
+      <div class="session-card">
+        <div>
+          <h3>本轮进度</h3>
+          <p id="sessionText">还没开始，点开始审图就进入全屏刷图。</p>
+        </div>
+        <div class="session-nums">
+          <div><strong id="sessDeleted">0</strong><span>已删</span></div>
+          <div><strong id="sessFav">0</strong><span>已收</span></div>
+          <div><strong id="sessKept">0</strong><span>保留</span></div>
+        </div>
+      </div>
+
+      <div class="home-section-head"><h2>最近照片</h2><button class="link-btn" id="viewAllBtn">查看全部 ›</button></div>
+      <div class="thumb-grid" id="homeGrid"></div>
+
+      <div class="import-card">
+        <div><h3>加自己的照片</h3><p>选图后会进入审图队列，可以按新旧排序。</p></div>
+        <label class="pill-lime">选择图片<input type="file" id="importInput" accept="image/*" multiple hidden></label>
+      </div>
+
+      <div class="hint-card">
+        <h3>手势怎么刷</h3>
+        <ul>
+          <li><b>左右滑</b> 上一张 / 下一张</li>
+          <li><b>上滑</b> 收藏，闪白色收藏胶囊</li>
+          <li><b>下滑</b> 删除，闪红色删除胶囊，照片碎粒消失</li>
+          <li>平时全屏无 UI，只有操作时才闪胶囊</li>
+        </ul>
+      </div>
+    </div>
+    <nav class="tabbar">
+      <button class="on" data-nav="home">⌂<span>首页</span></button>
+      <button data-nav="trash">🗑<span>待删除</span></button>
+      <button data-nav="settings">⚙️<span>设置</span></button>
+    </nav>
+  </section>
+
+  <!-- ================= REVIEW ================= -->
+  <section id="view-review" class="view review-view">
+    <div class="review-stage" id="reviewStage">
+      <img id="reviewImg" alt="审图照片" draggable="false" />
+      <div class="review-capsule capsule-fav" id="capsuleFav">☆ 收藏</div>
+      <div class="review-capsule capsule-del" id="capsuleDel">↓ 删除</div>
+      <div class="review-capsule capsule-prev" id="capsulePrev">‹ 上一张</div>
+      <div class="review-capsule capsule-next" id="capsuleNext">下一张 ›</div>
+      <div class="review-counter" id="reviewCounter">1 / 0</div>
+      <div class="review-exit" id="reviewExit">‹ 返回</div>
+      <div id="particleLayer"></div>
+      <div class="undo-pill" id="undoPill">已操作 <button id="undoBtn">撤销</button></div>
+      <div class="done-sheet" id="doneSheet" hidden>
+        <h2>这轮刷完了 🎉</h2>
+        <p id="doneStats"></p>
+        <button class="pill-black" id="doneToTrash">去待删除确认 ›</button>
+        <button class="pill-outline" id="doneHome">回首页</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= TRASH ================= -->
+  <section id="view-trash" class="view">
+    <div class="home-wrap" style="padding-bottom:110px">
+      <button class="back-btn" data-nav="home">‹ 返回</button>
+      <h1 class="page-title">待删除</h1>
+      <p class="page-sub">选择删除方式，下面的照片会按设置处理。</p>
+
+      <div class="seg">
+        <button id="segTrash" class="seg-on">🗑 放入回收站</button>
+        <button id="segDirect">🗑 直接删除</button>
+      </div>
+      <p class="seg-note" id="segNote">开回收站时，误删还能恢复；直接删除会跳过回收站。</p>
+
+      <div class="trash-summary">
+        <span>已选 <strong id="trashSelected">0</strong> 张</span>
+        <span>全部待删 <strong id="trashTotal">0</strong> 张</span>
+      </div>
+      <div class="trash-grid" id="trashGrid"></div>
+      <div class="empty" id="trashEmpty" hidden>
+        <div class="empty-emoji">✨</div>
+        <p>没有待删除图，刷图时下滑的照片会到这里。</p>
+      </div>
+
+      <button class="pill-black full" id="confirmTrashBtn">移入回收站 ›</button>
+      <button class="pill-ghost full" id="clearTrashBtn">清空回收站</button>
+      <button class="pill-outline full" id="restoreAllBtn">全部恢复</button>
+    </div>
+    <nav class="tabbar">
+      <button data-nav="home">⌂<span>首页</span></button>
+      <button class="on" data-nav="trash">🗑<span>待删除</span></button>
+      <button data-nav="settings">⚙️<span>设置</span></button>
+    </nav>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="view-settings" class="view">
+    <div class="home-wrap" style="padding-bottom:110px">
+      <button class="back-btn" data-nav="home">‹ 返回</button>
+      <h1 class="page-title">设置</h1>
+      <p class="page-sub">都在本地，不上传照片。</p>
+
+      <div class="setting-card">
+        <h3>删除方式</h3>
+        <label class="radio-row"><input type="radio" name="delMode" value="trash" checked> 放入回收站（可恢复）</label>
+        <label class="radio-row"><input type="radio" name="delMode" value="direct"> 直接删除（跳过回收站）</label>
+      </div>
+
+      <div class="setting-card">
+        <h3>滑动灵敏度 <span id="sensVal" class="sens-val">80px</span></h3>
+        <input type="range" id="sensitivity" min="40" max="140" step="10" value="80">
+        <p>阈值越小，轻轻一滑就算成功。</p>
+      </div>
+
+      <div class="setting-card">
+        <label class="switch-row"><span>减少动效</span><input type="checkbox" id="reduceMotion"></label>
+        <label class="switch-row"><span>排序：新图优先</span><input type="checkbox" id="sortNewest" checked></label>
+      </div>
+
+      <div class="setting-card">
+        <h3>危险区</h3>
+        <button class="danger" id="resetBtn">重置全部演示数据</button>
+      </div>
+
+      <div class="about-card">
+        <h3>关于 SwipePick</h3>
+        <p>借鉴 CleanSweep、PhotoSwipe 等项目的滑动收件箱、撤销、会话统计，做了轻量网页版：上滑收藏、下滑粉碎删、左右翻页，回收站与直接删可切。</p>
+      </div>
+    </div>
+    <nav class="tabbar">
+      <button data-nav="home">⌂<span>首页</span></button>
+      <button data-nav="trash">🗑<span>待删除</span></button>
+      <button class="on" data-nav="settings">⚙️<span>设置</span></button>
+    </nav>
+  </section>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
