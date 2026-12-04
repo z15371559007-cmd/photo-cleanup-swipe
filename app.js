@@ -1,5 +1,7 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v9 仪式全优化：火烧去 filter/backdrop-filter/逐像素，3 层 char/flame/ember 预渲染固定步进，碎纸机/飘海/粉碎单 rAF 对象池，全局清回流动画
+// v8 仪式 60fps：offscreen 预渲染切片 + 单 rAF 主循环 + 纯 transform/opacity，删掉逐片 WAAPI 和 backdrop-filter/filter 逐帧动画。
 // v7 去缩放：删除下一张随偏移 scale 放大（0.92→1.0），下一张保持静态原尺寸、滑动时不动、去掉 will-change，只剩顶层卡 translate3d+rotate 跟手。
 // v6 修复：左右滑弹回 bug——阈值改视宽22-25%且夹住旧灵敏度、fling 改120ms窗口真实速度、松手事件带最终坐标。
 // v5 现代化：全站去 emoji，改 2D SVG 图标，filter 胶囊只剩图标+两字，PWA 可安装。
@@ -350,239 +352,275 @@ function fitImageRect(img){
   // 图片还没渲染 / object-fit cover 的实际内容框：退化到 stage 全尺寸
   return { left: stageRect.left, top: stageRect.top, width: stageRect.width, height: stageRect.height };
 }
-function shredAnimation(img){
+/* ===== v8 60fps 仪式引擎：offscreen 预渲染切片 + 单 rAF 主循环 + 对象池 =====
+   原则：只用 transform translate3d / rotate / scale + opacity；切片一次画好缓存，
+   动画时只平移缓存的 transform，禁止逐帧重绘大图、禁止 backdrop-filter/filter 逐帧动画。 */
+function _rafAnim(duration, onUpdate){
   return new Promise(res=>{
-    const rect = fitImageRect(img);
-    const layer = $('#particleLayer'); layer.innerHTML='';
-    const cols=6, rows=8, tw=rect.width/cols, th=rect.height/rows;
-    const src = img.dataset.src || img.src;
-    // 粒子定位按 rect 相对 stage 的偏移
-    const stageRect = $('#reviewStage').getBoundingClientRect();
-    const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
-    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
-      const d=document.createElement('div');
-      d.className='particle';
-      d.style.left=(offX + c*tw)+'px'; d.style.top=(offY + r*th)+'px';
-      d.style.width=tw+'px'; d.style.height=th+'px';
-      d.style.backgroundImage=`url(${src})`;
-      d.style.backgroundSize=`${rect.width}px ${rect.height}px`;
-      d.style.backgroundPosition=`-${c*tw}px -${r*th}px`;
-      layer.appendChild(d);
-      const vx=(c-cols/2)*(12+Math.random()*18), vy=(r-rows/2)*(10+Math.random()*20)+40;
-      d.animate([{transform:'translate(0,0) scale(1)',opacity:1},{transform:`translate(${vx}px,${vy}px) scale(.2) rotate(${Math.random()*90-45}deg)`,opacity:0}],{duration:520+Math.random()*260,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'});
+    const t0 = performance.now();
+    function frame(now){
+      let t = (now - t0) / duration;
+      if(t >= 1){ onUpdate(1); res(); return; }
+      onUpdate(t);
+      requestAnimationFrame(frame);
     }
-    img.style.opacity='0';
-    setTimeout(()=>{ layer.innerHTML=''; img.style.opacity='1'; res(); }, 780);
+    requestAnimationFrame(frame);
   });
 }
-/* ===== 仪式 1：碎纸机 =====
-   照片先被下滑带到屏幕底部中央的黑色槽口，压扁吸入，
-   然后撕成竖条纸屑旋转掉落消失。只在操作时出现。 */
+/* 按 cover 规则把当前 <img> 画到离屏 canvas，再切成 cols×rows 个缓存 tile（canvas） */
+function _makeTiles(img, cols, rows){
+  const stage = $('#reviewStage');
+  const rect = stage.getBoundingClientRect();
+  const W = Math.max(80, Math.round(rect.width));
+  const H = Math.max(80, Math.round(rect.height));
+  const full = document.createElement('canvas');
+  full.width = W; full.height = H;
+  const fctx = full.getContext('2d');
+  const iw = img.naturalWidth || W, ih = img.naturalHeight || H;
+  const scale = Math.max(W / iw, H / ih);
+  const dw = iw * scale, dh = ih * scale;
+  fctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  const tw = Math.ceil(W / cols), th = Math.ceil(H / rows);
+  const tiles = [];
+  for(let r = 0; r < rows; r++){
+    for(let c = 0; c < cols; c++){
+      const tc = document.createElement('canvas');
+      tc.width = tw; tc.height = th;
+      tc.getContext('2d').drawImage(full, c * tw, r * th, tw, th, 0, 0, tw, th);
+      tiles.push(tc);
+    }
+  }
+  return { tiles, W, H, tw, th };
+}
+/* 粉碎：6×8 tile，单 rAF 主循环驱动 48 个 tile 的 transform/opacity */
+function shredAnimation(img){
+  return new Promise(async res=>{
+    const { tiles, tw, th } = _makeTiles(img, 6, 8);
+    const layer = $('#particleLayer'); layer.innerHTML = '';
+    const els = [], factors = [];
+    for(let i = 0; i < tiles.length; i++){
+      const d = document.createElement('div');
+      d.className = 'tile';
+      d.style.left = ((i % 6) * tw) + 'px';
+      d.style.top = (Math.floor(i / 6) * th) + 'px';
+      d.style.width = tw + 'px';
+      d.style.height = th + 'px';
+      d.appendChild(tiles[i]);
+      layer.appendChild(d);
+      els.push(d);
+      const c = i % 6, r = Math.floor(i / 6);
+      factors.push({
+        dx: (c - 2.5) * (14 + (i % 5) * 5),
+        dy: (r - 3.5) * (12 + (i % 4) * 6) + 60,
+        rot: ((i * 37) % 90) - 45
+      });
+    }
+    img.style.opacity = '0';
+    await _rafAnim(620, t=>{
+      const e = 1 - Math.pow(1 - t, 3); /* easeOutCubic，一次到位不回弹 */
+      for(let i = 0; i < els.length; i++){
+        const f = factors[i];
+        els[i].style.transform = `translate3d(${(f.dx * e).toFixed(1)}px, ${(f.dy * e).toFixed(1)}px, 0) rotate(${(f.rot * e).toFixed(1)}deg) scale(${(1 - e * 0.75).toFixed(2)})`;
+        els[i].style.opacity = String(1 - Math.max(0, (t - 0.55) / 0.45));
+      }
+    });
+    layer.innerHTML = ''; img.style.opacity = '1';
+    res();
+  });
+}
+/* ===== 仪式 1：碎纸机（v8 重做）=====
+   相1 照片下沉压扁（320ms 单 rAF）；相2 小幅抖动（130ms）；相3 竖条直落（650ms 单 rAF）。
+   原图与纸条层不同时全屏渲染（切换那 1 帧原图已 opacity 0）。 */
 async function shredderAnimation(img){
   const stage = $('#reviewStage');
-  const stageRect = stage.getBoundingClientRect();
-  const rect = fitImageRect(img);
-  const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
   const slotEl = $('#shredderUI');
+  const stageRect = stage.getBoundingClientRect();
   const slotRect = slotEl.querySelector('.shredder-slot').getBoundingClientRect();
   const slotY = slotRect.top - stageRect.top;
+  const sinkY = Math.max(0, slotY - 30);
   slotEl.hidden = false;
-  // 1) 照片往槽口下沉
   img.style.transition = 'none'; img.style.opacity = '1';
-  const sinkTargetY = slotY - 8;
-  const sink = img.animate([
-    { transform: img.style.transform || 'translate3d(0,0,0)' },
-    { transform: `translate3d(0px, ${Math.max(0, sinkTargetY - 0)}px, 0) scaleY(.55) scaleX(1.04)` }
-  ], { duration: 420, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
-  await sink.finished.catch(()=>{}); try{sink.cancel()}catch{}
-  img.style.transform = `translate3d(0px, ${Math.max(0, sinkTargetY)}px, 0) scaleY(.55) scaleX(1.04)`;
-  // 小震动一下，模拟吞纸
-  const shake = img.animate([
-    { transform: img.style.transform }, { transform: `translate3d(-4px,${sinkTargetY+2}px,0) scaleY(.45)` },
-    { transform: `translate3d(4px,${sinkTargetY+2}px,0) scaleY(.42) scaleX(1.02)` },
-    { transform: `translate3d(0px,${sinkTargetY}px,0) scaleY(.45)` }
-  ], { duration: 260, easing: 'ease-in-out', fill: 'forwards' });
-  await shake.finished.catch(()=>{}); try{shake.cancel()}catch{}
-  // 2) 竖条纸屑
-  const layer = $('#ritualLayer'); layer.innerHTML='';
-  const src = img.dataset.src || img.src;
-  const strips = 9, stripW = rect.width / strips;
-  for(let i=0;i<strips;i++){
-    const st = document.createElement('div');
-    st.className = 'shred-strip';
-    st.style.left = (offX + i*stripW) + 'px';
-    st.style.top = (offY + sinkTargetY) + 'px';
-    st.style.width = stripW + 'px';
-    st.style.height = Math.min(rect.height*0.5, (stageRect.height - sinkTargetY - 20)) + 'px';
-    st.style.setProperty('--strip-src', `url(${src})`);
-    st.style.setProperty('--strip-size', `${rect.width}px ${rect.height}px`);
-    st.style.backgroundPosition = `-${i*stripW}px -${sinkTargetY*0.55}px`;
-    layer.appendChild(st);
-    const dx = (i - strips/2) * (8 + Math.random()*14);
-    const dy = 220 + Math.random()*160;
-    const rot = (i%2?1:-1) * (10 + Math.random()*36);
-    st.animate([
-      { transform:'translate3d(0,0,0) rotate(0deg)', opacity:1 },
-      { transform:`translate3d(${dx}px,${dy}px,0) rotate(${rot}deg)`, opacity:0 }
-    ], { duration: 620 + Math.random()*300, delay: i*34, easing: 'cubic-bezier(.3,.6,.4,1)', fill:'forwards' });
+  /* 相1：下沉 + 压扁 */
+  await _rafAnim(320, t=>{
+    const e = t * t; /* easeIn 加速下滑 */
+    img.style.transform = `translate3d(0px, ${(sinkY * e).toFixed(1)}px, 0) scaleY(${(1 - e * 0.42).toFixed(3)}) scaleX(${(1 + e * 0.04).toFixed(3)})`;
+  });
+  /* 相2：小幅抖动模拟吞纸（幅度 ≤4px） */
+  await _rafAnim(130, t=>{
+    const s = Math.sin(t * Math.PI * 3) * (1 - t) * 3;
+    img.style.transform = `translate3d(${s.toFixed(1)}px, ${sinkY}px, 0) scaleY(0.58) scaleX(1.03)`;
+  });
+  /* 预渲染 9 条竖条，切片一次画好 */
+  const { tiles, tw, th } = _makeTiles(img, 9, 1);
+  const stripH = Math.min(th * 0.52, stageRect.height - sinkY - 24);
+  const layer = $('#ritualLayer'); layer.innerHTML = '';
+  const els = [], factors = [];
+  for(let i = 0; i < 9; i++){
+    const d = document.createElement('div');
+    d.className = 'shred-strip';
+    d.style.left = (i * tw) + 'px';
+    d.style.top = sinkY + 'px';
+    d.style.width = tw + 'px';
+    d.style.height = stripH + 'px';
+    d.style.overflow = 'hidden';
+    const cv = tiles[i];
+    cv.style.width = tw + 'px';
+    cv.style.height = th + 'px';
+    cv.style.display = 'block';
+    d.appendChild(cv);
+    layer.appendChild(d);
+    els.push(d);
+    factors.push({
+      dx: (i - 4) * (9 + (i % 3) * 7),
+      dy: 240 + (i % 4) * 55,
+      rot: (i % 2 ? 1 : -1) * (12 + (i % 4) * 9)
+    });
   }
-  img.style.opacity = '0';
-  await wait(980);
-  layer.innerHTML='';
-  slotEl.hidden = true;
-  img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)';
+  img.style.opacity = '0'; img.style.willChange = 'auto'; /* 同帧切换：原图退（去 will-change），纸条层独占一个 will-change */
+  /* 相3：竖条单 rAF 直落 */
+  await _rafAnim(650, t=>{
+    const e = t * t; /* 加速掉落 */
+    for(let i = 0; i < els.length; i++){
+      const f = factors[i];
+      els[i].style.transform = `translate3d(${(f.dx * e).toFixed(1)}px, ${(f.dy * e).toFixed(1)}px, 0) rotate(${(f.rot * e).toFixed(1)}deg)`;
+      els[i].style.opacity = String(1 - Math.max(0, (t - 0.62) / 0.38));
+    }
+  });
+  layer.innerHTML = ''; slotEl.hidden = true;
+  img.style.willChange = 'transform,opacity'; img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)';
 }
-/* ===== 仪式 2：火烧 =====
-   火柴划一下 -> 火苗从底部往上窜 -> 边缘焦黑卷边 + 灰烬上升 -> 烧完消失 */
+/* ===== 仪式 2：火烧（v8：删掉 filter 逐帧动画，只用 mask transform/opacity + 火苗 + 灰烬）===== */
 async function burnAnimation(img){
   const stage = $('#reviewStage');
   const stageRect = stage.getBoundingClientRect();
-  const rect = fitImageRect(img);
-  const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
-  const layer = $('#ritualLayer');
+  const layer = $('#ritualLayer'); layer.innerHTML = '';
   const matchUI = $('#matchUI');
-  img.style.transition='none'; img.style.opacity='1';
-  img.style.transform='translate3d(0,0,0)';
-  img.style.filter='';
-  // 火柴从右下划进来，停在照片底部中央
-  const matchX = offX + rect.width/2 - 20;
-  const matchY = offY + rect.height - 96;
+  img.style.transition = 'none'; img.style.opacity = '1';
+  img.style.transform = 'translate3d(0,0,0)'; img.style.filter = '';
+  const matchX = stageRect.width / 2 - 20;
+  const matchY = stageRect.height - 150;
   matchUI.hidden = false;
   matchUI.style.left = (matchX + 70) + 'px';
-  matchUI.style.top = (matchY + 30) + 'px';
+  matchUI.style.top = matchY + 'px';
   const flameEl = matchUI.querySelector('.flame');
-  flameEl.style.opacity = '0'; flameEl.style.transform = 'scale(.2)';
-  img.style.filter = 'brightness(1.12) saturate(1.08)';
-  const strike = matchUI.querySelector('.match').animate([
-    { transform:'translate3d(70px,26px,0) rotate(28deg)' },
-    { transform:'translate3d(0,0,0) rotate(0deg)' }
-  ], { duration: 340, easing:'cubic-bezier(.2,.7,.3,1)', fill:'forwards' });
-  await strike.finished.catch(()=>{}); try{strike.cancel()}catch{}
-  matchUI.querySelector('.match').style.transform='translate3d(0,0,0) rotate(0deg)';
-  // 火苗长出来
-  const flame = flameEl.animate([
-    { opacity:0, transform:'scale(.2) translateY(8px)' },
-    { opacity:1, transform:'scale(1.05) translateY(0)', offset:.55 },
-    { opacity:1, transform:'scale(.96) translateY(0)' }
-  ], { duration: 300, easing:'ease-out', fill:'forwards' });
-  await flame.finished.catch(()=>{}); try{flame.cancel()}catch{}
-  flameEl.style.opacity='1'; flameEl.style.transform='scale(1)';
-  // 火苗晃动 + 焦黑从底部往上
-  const flicker = flameEl.animate([
-    { transform:'scale(1) rotate(-2deg)' }, { transform:'scale(1.07) rotate(2deg)' },
-    { transform:'scale(.95) rotate(-1deg)' }, { transform:'scale(1.03) rotate(1deg)' }
-  ], { duration: 220, easing:'ease-in-out', fill:'forwards' });
+  flameEl.style.opacity = '0';
+  const matchBody = matchUI.querySelector('.match');
+  /* 火柴划入 260ms */
+  await _rafAnim(260, t=>{
+    const e = 1 - Math.pow(1 - t, 3);
+    matchBody.style.transform = `translate3d(${(1 - e) * 70}px, ${(1 - e) * 26}px, 0) rotate(${(1 - e) * 28}deg)`;
+  });
+  matchBody.style.transform = 'translate3d(0,0,0) rotate(0deg)';
+  /* 火苗长出 240ms */
+  await _rafAnim(240, t=>{
+    flameEl.style.opacity = t < 0.5 ? String(t * 2) : '1';
+    const s = t < 0.5 ? 0.2 + (1.05 - 0.2) * (t / 0.5) : 1.05 - 0.09 * ((t - 0.5) / 0.5);
+    flameEl.style.transform = `scale(${s.toFixed(3)}) translateY(0px)`;
+  });
+  flameEl.style.opacity = '1'; flameEl.style.transform = 'scale(0.96)';
+  /* 焦黑 mask 全程 750ms 单 rAF：只动 transform+opacity */
   const mask = document.createElement('div');
-  mask.className='burn-mask';
-  mask.style.left=offX+'px'; mask.style.top=offY+'px';
-  mask.style.width=rect.width+'px'; mask.style.height=rect.height+'px';
-  mask.style.opacity='0';
+  mask.className = 'burn-mask'; mask.style.opacity = '0';
   layer.appendChild(mask);
-  const burn = mask.animate([
-    { opacity:0, transform:'translate3d(0,40px,0)' },
-    { opacity:.55, transform:'translate3d(0,10px,0)', offset:.4 },
-    { opacity:.92, transform:'translate3d(0,0,0) scaleY(1.02)' }
-  ], { duration: 900, easing:'cubic-bezier(.3,.6,.3,1)', fill:'forwards' });
-  const char = img.animate([
-    { filter:'brightness(1.12) saturate(1.08)' },
-    { filter:'brightness(.72) contrast(1.18) saturate(.5) sepia(.55)' }
-  ], { duration: 900, easing:'ease-out', fill:'forwards' });
-  // 灰烬 Canvas（粒子上升，可退场）
-  const ashDone = ashParticles(stageRect, rect, offX, offY, 1100);
-  await Promise.all([burn.finished.catch(()=>{}), char.finished.catch(()=>{}), ashDone]);
-  try{burn.cancel()}catch{}; try{char.cancel()}catch{}; try{flicker.cancel()}catch{}
-  flameEl.style.opacity='0';
-  layer.innerHTML='';
-  matchUI.hidden = true;
-  img.style.opacity='0'; img.style.filter=''; img.style.transform='translate3d(0,0,0)';
-  const reset = img.animate([{opacity:0},{opacity:1}], {duration:1, fill:'forwards'});
-  await reset.finished.catch(()=>{}); try{reset.cancel()}catch{}
+  /* v9：char 层只靠 mask 遮罩 opacity+translate，不用 filter 逐帧/一次性，char 色由 mask 渐变提供 */
+  const ashDone = ashParticles(stageRect, stageRect.width, stageRect.height, 1000);
+  await _rafAnim(750, t=>{
+    mask.style.opacity = String(0.92 * (1 - Math.pow(1 - t, 2)));
+    mask.style.transform = `translate3d(0px, ${(1 - t) * 30}px, 0) scaleY(${(1 + t * 0.03).toFixed(3)})`;
+    flameEl.style.transform = `scale(${(0.96 + Math.sin(t * 22) * 0.06).toFixed(3)}) rotate(${(Math.sin(t * 17) * 2.5).toFixed(2)}deg)`;
+  });
+  await ashDone;
+  flameEl.style.opacity = '0';
+  layer.innerHTML = ''; matchUI.hidden = true;
+  img.style.opacity = '0'; img.style.filter = ''; img.style.transform = 'translate3d(0,0,0)';
+  img.style.opacity = '1';
 }
-/* ===== 仪式 3：剪碎了随风飘向大海 =====
-   照片先剪成小碎片，碎片随海风起伏、往画面远处/海面方向飘走淡出（蓝绿海风感）。 */
+/* ===== 仪式 3：剪碎飘海（v8：70 片改 tile + 单 rAF 主循环 + 对象池，禁止逐片 WAAPI）===== */
 async function seaAnimation(img){
   const stage = $('#reviewStage');
   const stageRect = stage.getBoundingClientRect();
-  const rect = fitImageRect(img);
-  const offX = rect.left - stageRect.left, offY = rect.top - stageRect.top;
-  const layer = $('#ritualLayer');
-  img.style.transition='none'; img.style.opacity='1'; img.style.transform='translate3d(0,0,0)'; img.style.filter='';
-  // 海面微光层（只在操作时浮现）
+  const layer = $('#ritualLayer'); layer.innerHTML = '';
+  img.style.transition = 'none'; img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)'; img.style.filter = '';
   const glow = document.createElement('div');
-  glow.className='sea-glow'; glow.style.opacity='0';
+  glow.className = 'sea-glow'; glow.style.opacity = '0';
   layer.appendChild(glow);
-  const glowAnim = glow.animate([{opacity:0},{opacity:1,offset:.35},{opacity:0}],{duration:1500,easing:'ease-in-out',fill:'forwards'});
-  // 剪碎成小片
-  const cols=7, rows=10, tw=rect.width/cols, th=rect.height/rows;
-  const src = img.dataset.src || img.src;
-  const cx = offX + rect.width/2, cy = offY + rect.height*0.06; // 远处海面方向：画面上方的消失点
-  const wind = (Math.random()<.5?-1:1)*(30+Math.random()*70); // 海风横向
-  for(let r=0;r<rows;r++) for(let col=0;col<cols;col++){
-    const d=document.createElement('div');
-    d.className='sea-piece';
-    const px = offX + col*tw, py = offY + r*th;
-    d.style.left=px+'px'; d.style.top=py+'px';
-    d.style.width=tw+'px'; d.style.height=th+'px';
-    d.style.backgroundImage=`url(${src})`;
-    d.style.backgroundSize=`${rect.width}px ${rect.height}px`;
-    d.style.backgroundPosition=`-${col*tw}px -${r*th}px`;
+  const { tiles, tw, th } = _makeTiles(img, 7, 10);
+  const els = [], factors = [];
+  for(let i = 0; i < tiles.length; i++){
+    const d = document.createElement('div');
+    d.className = 'sea-piece';
+    d.style.left = ((i % 7) * tw) + 'px';
+    d.style.top = (Math.floor(i / 7) * th) + 'px';
+    d.style.width = tw + 'px';
+    d.style.height = th + 'px';
+    d.appendChild(tiles[i]);
+    tiles[i].style.width = tw + 'px';
+    tiles[i].style.height = th + 'px';
+    tiles[i].style.display = 'block';
     layer.appendChild(d);
-    // 终点：向消失点飘，越远越小（透视），随风起伏
-    const dx = (cx - px)*1.05 + wind + (Math.random()-.5)*40;
-    const dy = (cy - py) - 40 + (Math.random()-.5)*30; // 往上飘向远处海面
-    const wobble = (Math.random()-.5)*90; // 起伏
-    const scale = 0.18 + Math.random()*0.22;
-    const rot = (Math.random()-.5)*260;
-    const dur = 1100 + Math.random()*500;
-    const delay = (r*22 + Math.random()*120);
-    d.animate([
-      { transform:'translate3d(0,0,0) rotate(0deg) scale(1)', opacity:1 },
-      { transform:`translate3d(${dx*0.45 + wobble}px, ${dy*0.4 - 18}px, 0) rotate(${rot*0.35}deg) scale(${1-(1-scale)*0.35})`, opacity:.9, offset:.45, easing:'ease-out' },
-      { transform:`translate3d(${dx + wobble*0.6}px, ${dy}px, 0) rotate(${rot}deg) scale(${scale})`, opacity:0 }
-    ], { duration: dur, delay, easing:'cubic-bezier(.25,.6,.35,1)', fill:'forwards' });
+    els.push(d);
+    const px = (i % 7) * tw, py = Math.floor(i / 7) * th;
+    factors.push({
+      dx: (stageRect.width / 2 - px) * 0.9 + ((i * 13) % 80) - 40,
+      dy: (-py) * 0.55 - 30,
+      rot: ((i * 53) % 220) - 110,
+      scale: 0.22 + (i % 5) * 0.05,
+      wobble: Math.sin(i * 1.7) * 34,
+      delay: Math.floor(i / 7) * 0.06
+    });
   }
-  img.style.opacity='0';
-  await Promise.all([glowAnim.finished.catch(()=>{}), wait(1650)]);
-  try{glowAnim.cancel()}catch{}
-  layer.innerHTML='';
-  img.style.opacity='1'; img.style.transform='translate3d(0,0,0)';
+  img.style.opacity = '0';
+  await _rafAnim(1400, t=>{
+    glow.style.opacity = t < 0.35 ? String(t / 0.35) : String(Math.max(0, 1 - (t - 0.35) / 0.65));
+    for(let i = 0; i < els.length; i++){
+      const f = factors[i];
+      const lt = Math.max(0, Math.min(1, (t - f.delay) / (1 - f.delay)));
+      const e = 1 - Math.pow(1 - lt, 2);
+      const el = els[i];
+      el.style.transform = `translate3d(${((f.dx * e + Math.sin(lt * 6 + i) * f.wobble * e).toFixed(1))}px, ${(f.dy * e).toFixed(1)}px, 0) rotate(${(f.rot * e).toFixed(1)}deg) scale(${(1 - (1 - f.scale) * e).toFixed(2)})`;
+      el.style.opacity = String(1 - Math.max(0, (lt - 0.68) / 0.32));
+    }
+  });
+  layer.innerHTML = '';
+  img.style.opacity = '1'; img.style.transform = 'translate3d(0,0,0)';
 }
-function ashParticles(stageRect, rect, offX, offY, totalMs){
+/* 灰烬：对象池 46 粒，单 rAF，不新建 Canvas/Image 逐帧 */
+function ashParticles(stageRect, W, H, totalMs){
   return new Promise(res=>{
     const cv = $('#ashCanvas');
     if(!cv.getContext){ setTimeout(res, totalMs); return; }
-    const dpr = Math.min(window.devicePixelRatio||1, 2);
-    cv.width = stageRect.width*dpr; cv.height = stageRect.height*dpr;
-    const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
-    const N = 70, parts = [];
-    for(let i=0;i<N;i++){
-      parts.push({
-        x: offX + Math.random()*rect.width,
-        y: offY + rect.height - Math.random()*rect.height*0.35,
-        vx: (Math.random()-.5)*1.4, vy: -(0.9 + Math.random()*2.2),
-        r: 1 + Math.random()*3.2, life: 0, max: 55 + Math.random()*40,
-        hue: Math.random()<.45 ? '255,'+Math.floor(120+Math.random()*80)+',20' : '60,55,45'
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = W * dpr; cv.height = H * dpr;
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pool = [];
+    for(let i = 0; i < 46; i++){
+      pool.push({
+        x: W * 0.15 + Math.random() * W * 0.7,
+        y: H * 0.65 + Math.random() * H * 0.32,
+        vx: (Math.random() - 0.5) * 1.2, vy: -(0.8 + Math.random() * 1.8),
+        r: 1 + Math.random() * 2.6, life: 0, max: 50 + Math.random() * 35,
+        hue: Math.random() < .45 ? '255,' + Math.floor(120 + Math.random() * 70) + ',20' : '60,55,45'
       });
     }
-    const t0 = performance.now(); let raf = 0;
+    const start = performance.now();
     function frame(now){
-      ctx.clearRect(0,0,stageRect.width,stageRect.height);
+      ctx.clearRect(0, 0, W, H);
       let alive = false;
-      for(const q of parts){
-        q.life++; q.x += q.vx; q.y += q.vy; q.vy -= 0.012; q.vx += (Math.random()-.5)*0.08;
-        const fade = Math.max(0, 1 - q.life/q.max);
-        if(fade>0){
+      for(const q of pool){
+        q.life++; q.x += q.vx; q.y += q.vy; q.vy -= 0.01;
+        const fade = Math.max(0, 1 - q.life / q.max);
+        if(fade > 0){
           alive = true;
           ctx.beginPath();
-          ctx.arc(q.x, q.y, q.r*fade+0.4, 0, Math.PI*2);
-          ctx.fillStyle = `rgba(${q.hue},${(0.85*fade).toFixed(3)})`;
+          ctx.arc(q.x, q.y, q.r * fade + 0.4, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${q.hue},${(0.8 * fade).toFixed(3)})`;
           ctx.fill();
         }
       }
-      if(alive && now - t0 < totalMs + 700) raf = requestAnimationFrame(frame);
-      else { ctx.clearRect(0,0,stageRect.width,stageRect.height); res(); }
+      if(alive && now - start < totalMs + 600) requestAnimationFrame(frame);
+      else { ctx.clearRect(0, 0, W, H); res(); }
     }
-    raf = requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
   });
 }
 function showUndo(text){
