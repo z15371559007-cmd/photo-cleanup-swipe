@@ -1,5 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v6 修复：左右滑弹回 bug——阈值改视宽22-25%且夹住旧灵敏度、fling 改120ms窗口真实速度、松手事件带最终坐标。
 // v5 现代化：全站去 emoji，改 2D SVG 图标，filter 胶囊只剩图标+两字，PWA 可安装。
 // v3 新增：删除仪式「碎纸机 / 火烧」可切（设置页胶囊切换），保留粉碎版；去掉 GPU 字段、纸条层偏移修正。
 // v2 修复：
@@ -35,7 +36,8 @@ function load(){
   }catch{}
   return null;
 }
-let state = load() || { photos:[...defaultPhotos], queue:[], idx:0, trash:[], favs:[], session:{deleted:0,fav:0,kept:0}, settings:{mode:'trash', ritual:'shred', sensitivity:80, reduceMotion:false, sortNewest:true}, history:[] };
+let state = load() || { photos:[...defaultPhotos], queue:[], idx:0, trash:[], favs:[], session:{deleted:0,fav:0,kept:0}, settings:{mode:'trash', ritual:'shred', sensitivity:60, reduceMotion:false, sortNewest:true}, history:[] };
+if(state.settings && state.settings.sensitivity > 100) state.settings.sensitivity = 70; // 旧版_slider 140 会让左右滑总弹回，夹住
 save();
 
 let drag = {active:false, sx:0, sy:0, dx:0, dy:0, vx:0, vy:0, samples:[], raf:0};
@@ -223,32 +225,58 @@ stage.addEventListener('pointermove', e=>{
   const now = performance.now();
   drag.samples.push({x:e.clientX, y:e.clientY, t:now});
   if(drag.samples.length > 6) drag.samples.shift();
-  // 速度：取最近几帧的平均速度（px/ms），平滑处理
+  // 速度：取最近 120ms 窗口的平均速度（px/ms）
+  // 旧 EMA 0.7 衰减会把快速甩动压掉，fling 判定失效、滑一下就弹回
   if(drag.samples.length > 1){
-    const a = drag.samples[0], b = drag.samples[drag.samples.length-1];
-    const dt = Math.max(1, b.t - a.t);
-    drag.vx = drag.vx*0.7 + ((b.x-a.x)/dt)*0.3;
-    drag.vy = drag.vy*0.7 + ((b.y-a.y)/dt)*0.3;
+    const now2 = performance.now();
+    const win = drag.samples.filter(sm => now2 - sm.t <= 120);
+    const a = win.length > 1 ? win[0] : drag.samples[0];
+    const b = drag.samples[drag.samples.length-1];
+    const dt = Math.max(16, b.t - a.t);
+    drag.vx = (b.x - a.x) / dt;
+    drag.vy = (b.y - a.y) / dt;
   }
   scheduleApply();
 }, {passive:false});
 stage.addEventListener('touchmove', e=>{ if(drag.active) e.preventDefault(); }, {passive:false});
 
-async function endDrag(){
+async function endDrag(e){
   if(!drag.active) return;
+  // 松手事件带最终坐标：快速甩动时 pointermove 可能已滞后，用事件坐标补最后位移
+  if(e && typeof e.clientX === 'number'){
+    drag.dx = e.clientX - drag.sx; drag.dy = e.clientY - drag.sy;
+    drag.samples.push({x:e.clientX, y:e.clientY, t:performance.now()});
+    if(drag.samples.length > 8) drag.samples = drag.samples.slice(-8);
+  }
   drag.active = false; stage.classList.remove('dragging');
   if(drag.raf){ cancelAnimationFrame(drag.raf); drag.raf = 0; }
+  applyDragTransform(); // 落盘最后一帧，保证最终位移可见
   const p = current(); if(!p) return;
-  const th = state.settings.sensitivity;
-  const {dx, dy, vx, vy} = drag;
-  const FLING = 0.55; // px/ms，甩一下就算，不用拖满阈值
+  const W0 = stage.clientWidth || 430;
+  // 左右滑提交阈值：视宽 22-25%，且夹住旧灵敏度，避免 140 旧值让滑完也弹回
+  const thH = Math.max(60, Math.min(state.settings.sensitivity, W0 * 0.25));
+  const th = state.settings.sensitivity; // 上下滑保持原灵敏度
+  const FLING = 0.5; // px/ms，120ms 窗口真实速度，甩一下就算
+  const FLING_MIN = 18; // 甩动只需带一点位移，不用拖满
+  // 重新按窗口算一次速度，覆盖 move 里可能滞后的值
+  let rvx = drag.vx, rvy = drag.vy;
+  if(drag.samples.length > 1){
+    const now3 = performance.now();
+    const win = drag.samples.filter(sm => now3 - sm.t <= 120);
+    const a = win.length > 1 ? win[0] : drag.samples[0];
+    const b = drag.samples[drag.samples.length-1];
+    const dt = Math.max(16, b.t - a.t);
+    rvx = (b.x - a.x) / dt; rvy = (b.y - a.y) / dt;
+  }
+  const {dx, dy} = drag;
+  const vx = rvx, vy = rvy;
   let action = null;
-  if(Math.abs(dy) >= Math.abs(dx)){
-    if(dy < -th || (vy < -FLING && dy < -24)) action = 'fav';
-    else if(dy > th || (vy > FLING && dy > 24)) action = 'trash';
+  if(Math.abs(dx) > Math.abs(dy)){
+    if(dx < -thH || (vx < -FLING && dx < -FLING_MIN)) action = 'next';
+    else if(dx > thH || (vx > FLING && dx > FLING_MIN)) action = 'prev';
   }else{
-    if(dx < -th || (vx < -FLING && dx < -24)) action = 'next';
-    else if(dx > th || (vx > FLING && dx > 24)) action = 'prev';
+    if(dy < -th || (vy < -FLING && dy < -FLING_MIN)) action = 'fav';
+    else if(dy > th || (vy > FLING && dy > FLING_MIN)) action = 'trash';
   }
   drag.dx = drag.dy = 0; drag.vx = drag.vy = 0; drag.samples = [];
   if(!action){ clearCapsules(); await springBack(); return; }
@@ -275,8 +303,8 @@ async function endDrag(){
     lock = false;
   }
 }
-stage.addEventListener('pointerup', endDrag);
-stage.addEventListener('pointercancel', endDrag);
+stage.addEventListener('pointerup', e=>endDrag(e));
+stage.addEventListener('pointercancel', e=>endDrag(e));
 
 // 桌面键盘也通（方便在电脑上验证手势）
 document.addEventListener('keydown', async e=>{
