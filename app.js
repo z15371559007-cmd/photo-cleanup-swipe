@@ -1,5 +1,6 @@
 // SwipePick — 滑动审图：上滑收藏，下滑粉碎删，左右翻页
 // Inspired by CleanSweep / PhotoSwipe / CleanPhotos (see README)
+// v12.1 缓存修复：号与 sw 缓存名、index 引用对齐到 12.1，sw 改 network-first 并删旧缓存，老用户重开自动拿新版
 // v12 碎纸机卷轴版：卷轴机身固定屏底，48条等宽细纸条整齐吐出、从上往下匀速收没（底锚scaleY），无错落无旋转，1s单rAF纯transform/opacity
 // v10 碎纸机1秒干净版：0-250变条/250-750卷曲消散/1000换图，删吸入抖动压扁纸屑槽UI；火烧/飘海/粉碎保持v9引擎
 // v9 仪式全优化：火烧去 filter/backdrop-filter/逐像素，3 层 char/flame/ember 预渲染固定步进，碎纸机/飘海/粉碎单 rAF 对象池，全局清回流动画
